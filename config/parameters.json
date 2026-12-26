@@ -1,0 +1,70 @@
+{
+  "parameters": [
+    {
+      "pid": "0x01",
+      "name": "RPM",
+      "bytes": 2,
+      "offset": 2,
+      "scale": "(raw * 256) / 4",
+      "unit": "rpm"
+    },
+    {
+      "pid": "0x05",
+      "name": "Coolant Temp",
+      "bytes": 1,
+      "offset": 3,
+      "scale": "(raw / 57.57) - 40",
+      "unit": "celsius"
+    },
+    {
+      "pid": "0x0B",
+      "name": "Manifold Pressure",
+      "bytes": 1,
+      "offset": 4,
+      "scale": "raw × 3",
+      "unit": "kPa"
+    },
+    {
+      "pid": "0x0D",
+      "name": "Vehicle Speed",
+      "bytes": 1,
+      "offset": 5,
+      "scale": "raw × 1.6",
+      "unit": "km/h"
+    },
+    {
+      "pid": "0x10",
+      "name": "MAF Rate",
+      "bytes": 2,
+      "offset": 6,
+      "scale": "(raw / 100)",
+      "unit": "g/s"
+    },
+    {
+      "pid": "0x11",
+      "name": "Throttle Position",
+      "bytes": 1,
+      "offset": 8,
+      "scale": "(raw × 100) / 255",
+      "unit": "%"
+    }
+  ],
+  "communication": {
+    "baud_rate": 10400,
+    "timeout_ms": 100,
+    "keepalive_interval_ms": 3000,
+    "protocol": "K-Line ISO 14230"
+  },
+  "ecu": {
+    "type": "Delphi MT-05",
+    "addressing": {
+      "physical": "0x11",
+      "functional": "0x33",
+      "tester": "0xF1"
+    }
+  },
+  "diagnostic": {
+    "fault_codes": ["P0171", "P0172"],
+    "clear_codes_command": "0x81 0x11 F1 0x04"
+  }
+}
