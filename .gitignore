@@ -1,4 +1,6 @@
 # ESP-IDF specific files
+esp-idf/
+eim_config.toml
 sdkconfig
 dependencies.lock
 
