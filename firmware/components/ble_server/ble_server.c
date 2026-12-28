@@ -11,6 +11,7 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "host/ble_hs.h"
+#include "host/ble_gap.h"
 #include "host/ble_att.h"
 #include "host/ble_gatt.h"
 #include "host/ble_uuid.h"
@@ -143,6 +144,11 @@ ble_server_on_sync(void)
     host_ready = true;
     ESP_LOGI(TAG, "NimBLE host synced, free internal heap: %u bytes",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    /* Attribute handles are only assigned when the GATT server starts,
+     * which happens inside ble_hs_start() just before this callback —
+     * so log them here, not in ble_server_init(). */
+    ESP_LOGI(TAG, "GATT handles: metrics val=%u, dtc val=%u",
+             metrics_val_handle, dtc_val_handle);
     ble_server_advertise();
 }
 
@@ -150,24 +156,39 @@ static void
 ble_server_advertise(void)
 {
     struct ble_hs_adv_fields fields;
+    struct ble_hs_adv_fields rsp_fields;
     struct ble_gap_adv_params adv_params;
     int rc;
 
+    /*
+     * Advertising packet: flags + tx power + complete 128-bit service
+     * UUID (3 + 2 + 17 = 22 bytes). The device name lives in the scan
+     * response instead — stuffing it in here as well would push the
+     * packet past the 31-byte legacy limit (BLE_HS_EMSGSIZE) and
+     * advertising would never start.
+     */
     memset(&fields, 0, sizeof(fields));
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    fields.name = (uint8_t *)BLE_DEVICE_NAME;
-    fields.name_len = strlen(BLE_DEVICE_NAME);
-    fields.name_is_complete = 1;
+    fields.tx_pwr_lvl_is_present = 1;
+    fields.tx_pwr_lvl = BLE_HS_ADV_TX_PWR_LVL_AUTO;
     fields.uuids128 = &uuid_svc;
     fields.num_uuids128 = 1;
     fields.uuids128_is_complete = 1;
-
-    uint8_t adv_buf[31];
-    uint8_t adv_len = 0;
-    rc = ble_hs_adv_set_fields(&fields, adv_buf, &adv_len,
-                               sizeof(adv_buf));
+    rc = ble_gap_adv_set_fields(&fields);
     if (rc != 0) {
         ESP_LOGE(TAG, "adv_set_fields rc=%d", rc);
+        return;
+    }
+
+    /* Scan response: complete device name (12 bytes, well within its
+     * own 31-byte limit). Clients see the name when they scan. */
+    memset(&rsp_fields, 0, sizeof(rsp_fields));
+    rsp_fields.name = (const uint8_t *)BLE_DEVICE_NAME;
+    rsp_fields.name_len = strlen(BLE_DEVICE_NAME);
+    rsp_fields.name_is_complete = 1;
+    rc = ble_gap_adv_rsp_set_fields(&rsp_fields);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "adv_rsp_set_fields rc=%d", rc);
         return;
     }
 
@@ -175,6 +196,9 @@ ble_server_advertise(void)
     adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
     adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
 
+    /* No data buffers: this ESP-IDF's ble_gap_adv_start() consumes the
+     * fields set above. (Re-setting them on every call also covers host
+     * resets, which wipe the gap state.) */
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
                            &adv_params, ble_server_gap_event, NULL);
     if (rc != 0) {
@@ -351,8 +375,10 @@ ble_server_init(void)
         ESP_LOGE(TAG, "ble_gatts_add_svcs rc=%d", rc);
         return ESP_FAIL;
     }
-    ESP_LOGI(TAG, "GATT service registered (metrics val_handle=%u)",
-             metrics_val_handle);
+    /* Attribute handles are not assigned until the stack registers the
+     * service at host sync, so they are still 0 here — the real values
+     * are logged in ble_server_on_sync(). */
+    ESP_LOGI(TAG, "GATT service registered");
 
     /* No host store / NVS backend for this milestone: no bonding, no
      * MITM, fixed public address — the store would never get anything
