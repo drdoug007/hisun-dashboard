@@ -18,8 +18,9 @@ esp_err_t kline_init(int uart_num, int tx_pin, int rx_pin)
         .source_clk = UART_SCLK_DEFAULT,
     };
 
-    /* Install UART Driver */
-    ESP_ERROR_CHECK(uart_driver_install(uart_num, 1024, 0, NULL, UART_HW_FLOWCTRL_DISABLE, 0));
+    /* Install UART Driver (rx ring buffer 1024, no tx buffer, no queue,
+     * polled mode — ESP-IDF v6 signature: rx, tx, queue_size, queue, intr) */
+    ESP_ERROR_CHECK(uart_driver_install(uart_num, 1024, 0, 0, NULL, 0));
     ESP_ERROR_CHECK(uart_param_config(uart_num, &uart_config));
     ESP_ERROR_CHECK(uart_set_pin(uart_num, tx_pin, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 
@@ -50,14 +51,10 @@ esp_err_t kline_fast_init(int uart_num)
 {
     ESP_LOGI(TAG, "Performing Fast Init Sequence");
 
-    /* Configuration message block */
-    uint8_t msg[] = {0x81, 0x11, 0xF1};
-
-    /* Step 1: Send low period (25ms) to start communication */
-    uart_set_rx_full_level(uart_num, UART_HW_FLOWCTRL_DISABLE);
-
-    /* For this implementation, we'll use a simplified approach
-     * with UART driver for basic transmission */
+    /* Simplified fast init: drive the UART line directly at 10400 baud
+     * and send the start-communication header. A proper ISO 14230 fast
+     * init (5-baud sync byte + S1/S2 timing) is left for the hardware
+     * bench-testing phase. */
 
     /* Send test command to ECU - Read RPM example */
     uint8_t request[] = {0x81, 0x11, 0xF1, 0x21, 0x01};

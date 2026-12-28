@@ -6,6 +6,9 @@
 #include "esp_system.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "kline_handler.h"
+#include "kline_config.h"
+#include "obdii_bridge.h"
 
 static const char *TAG = "HISUN_MAIN";
 
@@ -28,22 +31,13 @@ void app_main(void) {
     }
     ESP_ERROR_CHECK(ret);
 
-    /* Configure UART for K-Line communication */
-    const uart_config_t uart_config = {
-        .baud_rate = KLINE_BAUD_RATE,
-        .data_bits = UART_DATA_8_BITS,
-        .parity = UART_PARITY_DISABLE,
-        .stop_bits = UART_STOP_BITS_1,
-        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-        .source_clk = UART_SCLK_DEFAULT,
-    };
+    /* Configure UART for K-Line communication via the protocol component
+     * (pin mapping comes from kline_config.h — placeholders until the
+     * board schematic is final) */
+    ESP_ERROR_CHECK(kline_init(UART_PORT_NUM, KLINE_TX_PIN, KLINE_RX_PIN));
+    ESP_ERROR_CHECK(obdii_bridge_init());
 
-    /* Install UART driver */
-    ESP_ERROR_CHECK(uart_driver_install(UART_PORT_NUM, 1024, 0, NULL, UART_HW_FLOWCTRL_DISABLE, 0));
-    ESP_ERROR_CHECK(uart_param_config(UART_PORT_NUM, &uart_config));
-    ESP_ERROR_CHECK(uart_set_pin(UART_PORT_NUM, TX_PIN, RX_PIN, RTS_PIN, CTS_PIN));
-
-    ESP_LOGI(TAG, "UART initialized for K-Line at %d baud", KLINE_BAUD_RATE);
+    ESP_LOGI(TAG, "K-Line initialized on UART%d at %d baud", UART_PORT_NUM, KLINE_BAUD_RATE);
 
     /* Main communication loop */
     while (1) {

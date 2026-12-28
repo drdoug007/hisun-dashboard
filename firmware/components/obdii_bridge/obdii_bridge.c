@@ -1,3 +1,4 @@
+#include <string.h>
 #include "obdii_bridge.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
