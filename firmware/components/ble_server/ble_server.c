@@ -1,0 +1,368 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_heap_caps.h"
+
+/* NimBLE host */
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "host/ble_hs.h"
+#include "host/ble_att.h"
+#include "host/ble_gatt.h"
+#include "host/ble_uuid.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
+
+#include "ble_server.h"
+
+static const char *TAG = "BLE_SERVER";
+
+/*
+ * Custom 128-bit UUIDs from docs/hisun-dashboard-ble-plan.md.
+ * BLE_UUID128_INIT takes the UUID bytes in little-endian order, i.e.
+ * the reverse of the textual UUID:
+ *   service : 4fafc201-1fb5-459e-8fcc-c5c9c331914b
+ *   metrics : 4fafc202-1fb5-459e-8fcc-c5c9c331914b
+ *   dtc     : 4fafc203-1fb5-459e-8fcc-c5c9c331914b
+ */
+static const ble_uuid128_t uuid_svc =
+    BLE_UUID128_INIT(0x4b, 0x91, 0x31, 0xc3, 0xc9, 0xc5, 0xcc, 0x8f,
+                     0x9e, 0x45, 0xb5, 0x1f, 0x01, 0xc2, 0xaf, 0x4f);
+static const ble_uuid128_t uuid_chr_metrics =
+    BLE_UUID128_INIT(0x4b, 0x91, 0x31, 0xc3, 0xc9, 0xc5, 0xcc, 0x8f,
+                     0x9e, 0x45, 0xb5, 0x1f, 0x02, 0xc2, 0xaf, 0x4f);
+static const ble_uuid128_t uuid_chr_dtc =
+    BLE_UUID128_INIT(0x4b, 0x91, 0x31, 0xc3, 0xc9, 0xc5, 0xcc, 0x8f,
+                     0x9e, 0x45, 0xb5, 0x1f, 0x03, 0xc2, 0xaf, 0x4f);
+
+/* Latest metrics snapshot, shared with the GATT access callback
+ * (single-core targets, but keep the lock: the access callback runs
+ * in the NimBLE host task, producers run elsewhere). */
+static uint8_t  metrics_latest[BLE_SERVER_MAX_PAYLOAD];
+static size_t   metrics_latest_len;
+static portMUX_TYPE metrics_lock = portMUX_INITIALIZER_UNLOCKED;
+
+/* Connection / subscription state (NimBLE host task context). */
+static uint16_t conn_handle = BLE_HS_CONN_HANDLE_NONE;
+static bool     metrics_subscribed;
+static bool     host_ready;
+
+/* Characteristic value handles, filled in by the stack at registration. */
+static uint16_t metrics_val_handle;
+static uint16_t dtc_val_handle;
+
+/* Forward declarations */
+static int  ble_server_gap_event(struct ble_gap_event *event, void *arg);
+static void ble_server_advertise(void);
+
+/* GATT service: Engine Metrics (Read|Notify) + Fault Codes (Read).
+ * DTC notify (plan section 1) arrives with the real DTC readout. */
+static int
+gatts_access_cb(uint16_t conn_handle, uint16_t attr_handle,
+                struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) {
+        return BLE_ATT_ERR_READ_NOT_PERMITTED;
+    }
+
+    if (attr_handle == metrics_val_handle) {
+        uint8_t local[BLE_SERVER_MAX_PAYLOAD];
+        portENTER_CRITICAL(&metrics_lock);
+        size_t n = metrics_latest_len;
+        if (n > sizeof(local)) {
+            n = sizeof(local);
+        }
+        memcpy(local, metrics_latest, n);
+        portEXIT_CRITICAL(&metrics_lock);
+
+        if (os_mbuf_append(ctxt->om, local, n) != 0) {
+            return BLE_ATT_ERR_UNLIKELY;
+        }
+        return 0;
+    }
+
+    if (attr_handle == dtc_val_handle) {
+        uint8_t no_faults = 0;
+        if (os_mbuf_append(ctxt->om, &no_faults, 1) != 0) {
+            return BLE_ATT_ERR_UNLIKELY;
+        }
+        return 0;
+    }
+
+    return BLE_ATT_ERR_UNLIKELY;
+}
+
+static const struct ble_gatt_svc_def gatt_svcs[] = {
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &uuid_svc.u,
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            {
+                .uuid = &uuid_chr_metrics.u,
+                .access_cb = gatts_access_cb,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
+                .val_handle = &metrics_val_handle,
+            },
+            {
+                .uuid = &uuid_chr_dtc.u,
+                .access_cb = gatts_access_cb,
+                .flags = BLE_GATT_CHR_F_READ,
+                .val_handle = &dtc_val_handle,
+            },
+            { 0 /* No more characteristics in this service */ },
+        },
+    },
+    { 0 /* No more services */ },
+};
+
+static void
+gatts_register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg)
+{
+    /* Fired by the stack once per service/characteristic as it is
+     * registered; the service itself is defined in ble_server_init(). */
+    ESP_LOGD(TAG, "GATT registered op=%d", ctxt->op);
+}
+
+static void
+ble_server_on_reset(int rc)
+{
+    /* The host task will restart us; log and move on. */
+    ESP_LOGE(TAG, "NimBLE host reset, rc=%d", rc);
+    host_ready = false;
+    conn_handle = BLE_HS_CONN_HANDLE_NONE;
+    metrics_subscribed = false;
+}
+
+static void
+ble_server_on_sync(void)
+{
+    host_ready = true;
+    ESP_LOGI(TAG, "NimBLE host synced, free internal heap: %u bytes",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    ble_server_advertise();
+}
+
+static void
+ble_server_advertise(void)
+{
+    struct ble_hs_adv_fields fields;
+    struct ble_gap_adv_params adv_params;
+    int rc;
+
+    memset(&fields, 0, sizeof(fields));
+    fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    fields.name = (uint8_t *)BLE_DEVICE_NAME;
+    fields.name_len = strlen(BLE_DEVICE_NAME);
+    fields.name_is_complete = 1;
+    fields.uuids128 = &uuid_svc;
+    fields.num_uuids128 = 1;
+    fields.uuids128_is_complete = 1;
+
+    uint8_t adv_buf[31];
+    uint8_t adv_len = 0;
+    rc = ble_hs_adv_set_fields(&fields, adv_buf, &adv_len,
+                               sizeof(adv_buf));
+    if (rc != 0) {
+        ESP_LOGE(TAG, "adv_set_fields rc=%d", rc);
+        return;
+    }
+
+    memset(&adv_params, 0, sizeof(adv_params));
+    adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
+    adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
+
+    rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
+                           &adv_params, ble_server_gap_event, NULL);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "adv_start rc=%d", rc);
+        return;
+    }
+    ESP_LOGI(TAG, "Advertising as \"%s\"", BLE_DEVICE_NAME);
+}
+
+static int
+ble_server_gap_event(struct ble_gap_event *event, void *arg)
+{
+    switch (event->type) {
+    case BLE_GAP_EVENT_CONNECT:
+        if (event->connect.status == 0) {
+            conn_handle = event->connect.conn_handle;
+            ESP_LOGI(TAG, "Client connected (handle %u)", conn_handle);
+        } else {
+            ESP_LOGW(TAG, "Connect failed (status %d), re-advertising",
+                     event->connect.status);
+            ble_server_advertise();
+        }
+        break;
+
+    case BLE_GAP_EVENT_DISCONNECT:
+        ESP_LOGI(TAG, "Client disconnected (reason %d)",
+                 event->disconnect.reason);
+        conn_handle = BLE_HS_CONN_HANDLE_NONE;
+        metrics_subscribed = false;
+        ble_server_advertise();
+        break;
+
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        if (event->subscribe.conn_handle == conn_handle
+            && event->subscribe.attr_handle == metrics_val_handle) {
+            metrics_subscribed = event->subscribe.cur_notify;
+            ESP_LOGI(TAG, "Metrics %s",
+                     metrics_subscribed ? "subscribed" : "unsubscribed");
+        }
+        break;
+
+    default:
+        break;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Mock telemetry (bench stand-in for the real K-Line poller)          */
+/* ------------------------------------------------------------------ */
+
+static void
+ble_server_mock_task(void *arg)
+{
+    ESP_LOGI(TAG, "Mock engine telemetry started (10 Hz)");
+
+    int cycle = 0;
+    for (;;) {
+        /* 8 s period: 800 -> 4000 -> 800 rpm triangle */
+        int t = (cycle++) % 160;
+        int phase = t < 80 ? t : 159 - t;        /* 0..80 */
+        int rpm = 800 + 3200 * phase / 80;
+        int coolant = 82 + (t % 5);
+        int tps = 10 + 20 * (phase % 41) / 40;
+
+        char json[BLE_SERVER_MAX_PAYLOAD];
+        int len = snprintf(json, sizeof(json),
+                           "{\"rpm\":%d,\"coolant_c\":%d,\"volt\":13.8,\"tps\":%d}",
+                           rpm, coolant, tps);
+
+        /* Snapshot is stored unconditionally; the notify itself is a
+         * no-op until a client subscribes. */
+        (void)ble_server_notify_metrics((const uint8_t *)json, (size_t)len);
+
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+esp_err_t
+ble_server_start_mock(void)
+{
+    BaseType_t ok = xTaskCreate(ble_server_mock_task, "ble_mock", 4096,
+                                NULL, 5, NULL);
+    if (ok != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create mock task");
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public API                                                          */
+/* ------------------------------------------------------------------ */
+
+esp_err_t
+ble_server_notify_metrics(const uint8_t *data, size_t len)
+{
+    if (data == NULL || len > BLE_SERVER_MAX_PAYLOAD) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    portENTER_CRITICAL(&metrics_lock);
+    memcpy(metrics_latest, data, len);
+    metrics_latest_len = len;
+    portEXIT_CRITICAL(&metrics_lock);
+
+    if (!host_ready || conn_handle == BLE_HS_CONN_HANDLE_NONE
+        || !metrics_subscribed) {
+        return ESP_OK;    /* Snapshot stored; no client to push to */
+    }
+
+    /* Content is read back through the access callback above. */
+    int rc = ble_gatts_notify(conn_handle, metrics_val_handle);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "ble_gatts_notify rc=%d", rc);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+bool
+ble_server_is_subscribed(void)
+{
+    return metrics_subscribed;
+}
+
+static void
+ble_server_host_task(void *param)
+{
+    ESP_LOGI(TAG, "NimBLE host task started");
+    /* Returns only when nimble_port_stop() is executed. */
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
+esp_err_t
+ble_server_init(void)
+{
+    int rc = nimble_port_init();
+    if (rc != ESP_OK && rc != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(TAG, "nimble_port_init failed, rc=%d", rc);
+        return ESP_FAIL;
+    }
+
+    ble_hs_cfg.reset_cb = ble_server_on_reset;
+    ble_hs_cfg.sync_cb = ble_server_on_sync;
+    ble_hs_cfg.gatts_register_cb = gatts_register_cb;
+
+    /* No bonding / MITM for an open telemetry dashboard. */
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
+    ble_hs_cfg.sm_bonding = 0;
+    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_sc = 0;
+
+    rc = ble_svc_gap_device_name_set(BLE_DEVICE_NAME);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "Setting device name failed, rc=%d", rc);
+        return ESP_FAIL;
+    }
+
+#if CONFIG_BT_NIMBLE_GAP_SERVICE
+    ble_svc_gap_init();
+#endif
+    ble_svc_gatt_init();
+
+    /* Register the custom service before the host task starts. */
+    rc = ble_gatts_count_cfg(gatt_svcs);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "ble_gatts_count_cfg rc=%d", rc);
+        return ESP_FAIL;
+    }
+    rc = ble_gatts_add_svcs(gatt_svcs);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "ble_gatts_add_svcs rc=%d", rc);
+        return ESP_FAIL;
+    }
+    ESP_LOGI(TAG, "GATT service registered (metrics val_handle=%u)",
+             metrics_val_handle);
+
+    /* No host store / NVS backend for this milestone: no bonding, no
+     * MITM, fixed public address — the store would never get anything
+     * worth persisting, and v6.1.1's NimBLE keeps its store tables in
+     * RAM. (If bonding/privacy lands later, initialize the vendored
+     * store from store/config/ble_store_config.h instead.) */
+
+    nimble_port_freertos_init(ble_server_host_task);
+
+    ESP_LOGI(TAG, "BLE server initialized, free internal heap: %u bytes",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    return ESP_OK;
+}

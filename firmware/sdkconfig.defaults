@@ -1,0 +1,4 @@
+# Bluetooth — NimBLE host stack for the dashboard BLE client
+# (see docs/hisun-dashboard-ble-plan.md)
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y

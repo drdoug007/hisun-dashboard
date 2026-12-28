@@ -3,10 +3,12 @@ esp-idf/
 eim_config.toml
 sdkconfig
 sdkconfig.*
+!sdkconfig.defaults
 dependencies.lock
 
-# Build directories
+# Build directories (build/ = host Mac, build-sandbox/ = sandbox builds)
 build/
+build-sandbox/
 managed_components/
 dist/
 output/

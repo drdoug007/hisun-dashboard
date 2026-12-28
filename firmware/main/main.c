@@ -9,6 +9,7 @@
 #include "kline_handler.h"
 #include "kline_config.h"
 #include "obdii_bridge.h"
+#include "ble_server.h"
 
 static const char *TAG = "HISUN_MAIN";
 
@@ -35,8 +36,13 @@ void app_main(void) {
      * board schematic is final) */
     ESP_ERROR_CHECK(kline_init(KLINE_UART_NUM, KLINE_TX_PIN, KLINE_RX_PIN));
     ESP_ERROR_CHECK(obdii_bridge_init());
+    ESP_ERROR_CHECK(ble_server_init());
 
     ESP_LOGI(TAG, "K-Line initialized on UART%d at %d baud", (int)KLINE_UART_NUM, KLINE_BAUD_RATE);
+
+    /* Mock engine telemetry for bench testing; replaced by the K-Line
+     * poller once the ECU side is working (BLE plan Phase 3) */
+    ESP_ERROR_CHECK(ble_server_start_mock());
 
     /* Main communication loop */
     while (1) {
