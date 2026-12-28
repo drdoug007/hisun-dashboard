@@ -2,6 +2,7 @@
 esp-idf/
 eim_config.toml
 sdkconfig
+sdkconfig.*
 dependencies.lock
 
 # Build directories

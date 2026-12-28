@@ -12,9 +12,8 @@
 
 static const char *TAG = "HISUN_MAIN";
 
-/* K-Line protocol constants */
+/* K-Line protocol constants (port/pins from kline_config.h) */
 #define KLINE_BAUD_RATE 10400
-#define UART_PORT_NUM UART_NUM_0
 
 /* MT-05 addressing */
 #define ECU_PHYSICAL_ADDR 0x11
@@ -34,10 +33,10 @@ void app_main(void) {
     /* Configure UART for K-Line communication via the protocol component
      * (pin mapping comes from kline_config.h — placeholders until the
      * board schematic is final) */
-    ESP_ERROR_CHECK(kline_init(UART_PORT_NUM, KLINE_TX_PIN, KLINE_RX_PIN));
+    ESP_ERROR_CHECK(kline_init(KLINE_UART_NUM, KLINE_TX_PIN, KLINE_RX_PIN));
     ESP_ERROR_CHECK(obdii_bridge_init());
 
-    ESP_LOGI(TAG, "K-Line initialized on UART%d at %d baud", UART_PORT_NUM, KLINE_BAUD_RATE);
+    ESP_LOGI(TAG, "K-Line initialized on UART%d at %d baud", (int)KLINE_UART_NUM, KLINE_BAUD_RATE);
 
     /* Main communication loop */
     while (1) {
@@ -48,10 +47,10 @@ void app_main(void) {
         ESP_LOGI(TAG, "Sending: 81 11 F1 21 01");
 
         /* Write request to ECU */
-        uart_write_bytes(UART_PORT_NUM, (const char *)request, sizeof(request));
+        uart_write_bytes(KLINE_UART_NUM, (const char *)request, sizeof(request));
 
         /* Read response (timeout 100ms) */
-        int len = uart_read_bytes(UART_PORT_NUM, response, sizeof(response), pdMS_TO_TICKS(100));
+        int len = uart_read_bytes(KLINE_UART_NUM, response, sizeof(response), pdMS_TO_TICKS(100));
 
         if (len > 0) {
             ESP_LOGI(TAG, "Received response (%d bytes)", len);
