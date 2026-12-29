@@ -80,6 +80,13 @@ J1-16 - Diagnostic switch (pull to GND to enable)
 - [ ] USB/UART bridge between ESP32-C5 and RPi
 - [ ] Touch screen interface design
 
+### Phase 4: BLE Dashboard (iPad/iPhone)
+- [x] BLE GATT server (NimBLE) — service `4fafc201-…`, 6-byte packed metrics payload
+- [x] Bench-verified over the air (ESP32-C6 stand-in): advertising, connect, 10 Hz notifications, disconnect/reconnect
+- [ ] Live MT-05 values from the K-Line poller (needs the ECU or a simulator)
+- [ ] iOS gauge app (SwiftUI + CoreBluetooth — plan in `docs/hisun-dashboard-ble-plan.md`)
+- [ ] Re-verify on the production ESP32-C5 (board on order)
+
 ## Resources
 
 - [ECU Hacker Documentation](https://netcult.ch/elmue/HUD%20ECU%20Hacker)

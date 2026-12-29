@@ -35,12 +35,16 @@ response — the combined 36-byte packet failed with `BLE_HS_EMSGSIZE`
 and never advertised; GATT handle log moved from init to on_sync) →
 `3923d73` handoff (bench-verified) + MTU note → `6b402c6` packed
 binary metrics payload → `2025523` 4 MB flash pin → `d18a684` this
-handoff (plan task list current).
+handoff (plan task list current) → `135a253` handoff (disconnect/
+reconnect verified) → this review-fix commit.
 Working tree is clean apart from this file.
 
-**Not pushed.** The Mac sees this exact tree (`/Volumes/SanDisk/…`), so
-the Mac's `idf.py build flash` needs no push. Push to
-`drdoug007/hisun-dashboard` only if the user asks.
+**Pushed.** `origin/main` = `drdoug007/hisun-dashboard`; the user
+pushed from the Mac up to `d18a684` (2026-12-29), which is the copy an
+external reviewer (e.g. Gemini) will see — push after doc edits if the
+GitHub copy matters. The Mac and the sandbox share the same working
+tree (`/Volumes/SanDisk/…`), so the Mac's `idf.py build flash` needs
+no push either way.
 
 The original gitignore bug is fixed: `!sdkconfig.defaults` negation after
 `sdkconfig.*` (verified: `firmware/sdkconfig.defaults` now tracks;
@@ -190,8 +194,8 @@ explicit `esp_host_controller_init` — set `ble_hs_cfg` → services init →
    pinned 4 MB default fails at flash — see conventions), wire the
    real K-Line pins per `kline_config.h`, re-run the Phase 4 checklist
    on C5.
-6. **README roadmap** (plan Phase 6, the one open item there): add the
-   BLE milestone — a five-line edit, do it with the next doc pass.
+6. ~~**README roadmap**~~ — **DONE** (BLE phase section added; plan
+   Phase 6 now complete).
 
 ## Environment gotchas (this sandbox)
 
