@@ -17,19 +17,32 @@ Instead of forwarding raw K-Line hex frames over BLE, the ESP32-C5 should handle
   - **Engine Metrics (`NOTIFY` | `READ`):** Live telemetry payload updated at **5–10 Hz** (every 100–200 ms).
   - **Fault Codes / DTCs (`NOTIFY` | `READ`):** Pushes active diagnostic trouble codes when they change.
 
-### Example JSON Payload
-Using the same JSON schema planned for the USB/UART bridge to the Raspberry Pi allows you to reuse parsing logic across both clients:
+### Engine Metrics Payload (packed binary)
 
-```json
-{
-  "rpm": 3450,
-  "coolant_c": 82,
-  "volt": 13.8,
-  "tps": 15
-}
-```
+The Engine Metrics characteristic carries a fixed **6-byte little-endian**
+packed struct — `engine_metrics_t`, defined in
+`firmware/components/obdii_bridge/include/obdii_bridge.h`. Both the Read
+and the Notify of the characteristic expose exactly this layout:
 
-> **ATT MTU budget (bench-verified 2026-12-29):** the example payload above is ≈48 bytes. It only fits because iOS automatically exchanges a larger ATT MTU after connection. A client that does **not** request a larger MTU stays at the default 23 bytes (20 usable) and a longer notification will be truncated. When the real PID/DTC payloads land, keep each notification ≤ (negotiated MTU − 3): keep JSON keys short, switch the metrics characteristic to a compact packed-binary struct, or chunk large values.
+| Offset | Type   | Field       | Meaning                                    |
+| :----- | :----- | :---------- | :----------------------------------------- |
+| 0      | uint16 | `rpm`       | Engine speed, rpm                          |
+| 2      | int16  | `coolant_c` | Coolant temperature, °C                    |
+| 4      | uint8  | `volt_x10`  | Battery voltage, decivolts (138 = 13.8 V)  |
+| 5      | uint8  | `tps`       | Throttle position, % (0–100)               |
+
+Example — 3450 rpm, 82 °C, 13.8 V, 15 % tps: `82 0D 52 00 8A 0F`
+
+> **Why binary, not JSON (decided 2026-12-29):** the JSON form of these
+> four values is ≈48 bytes and only fits because iOS automatically
+> exchanges a larger ATT MTU after connection. A client that does **not**
+> request a larger MTU stays at the default 23 bytes (20 usable) and a
+> longer notification gets truncated. The 6-byte packed form fits the
+> default MTU with 14 bytes to spare, so no MTU negotiation is required.
+> The Raspberry Pi UART bridge keeps the JSON schema; this binary layout
+> is the BLE-client encoding of the same values. (If a future payload
+> must exceed the negotiated MTU − 3, chunk the value or version the
+> characteristic UUID.)
 
 > **Note on Stack Selection:** Use ESP-IDF's **NimBLE** stack (`CONFIG_BT_ENABLED=y`, `CONFIG_BT_NIMBLE_ENABLED=y`) rather than Bluedroid to minimize RAM usage and firmware footprint on the ESP32-C5.
 
@@ -43,7 +56,7 @@ Using the same JSON schema planned for the USB/UART bridge to the Raspberry Pi a
    - Updates a shared, mutex-protected `engine_metrics_t` struct (or posts to a FreeRTOS queue).
 2. **Task 2 — BLE Notify Task:**
    - Reads the latest `engine_metrics_t` snapshot every ~150 ms.
-   - Serializes the data to JSON (or compact binary struct).
+   - Publishes the 6-byte packed `engine_metrics_t` struct (the JSON schema is what the RPi UART bridge uses).
    - Calls `ble_gatts_chr_updated()` if an iOS/iPadOS client is connected and subscribed to notifications.
 
 ---
@@ -61,27 +74,27 @@ Using the same JSON schema planned for the USB/UART bridge to the Raspberry Pi a
 
 ## 4. Implementation TODO List
 
-### Phase 1: ESP-IDF Configuration & Component Setup
-- [ ] Enable Bluetooth and NimBLE in `sdkconfig` (`CONFIG_BT_ENABLED`, `CONFIG_BT_NIMBLE_ENABLED`).
-- [ ] Disable Bluedroid if enabled to save RAM and flash space.
-- [ ] Create a new component at `firmware/components/ble_server/` with `CMakeLists.txt`, `include/ble_server.h`, and `ble_server.c`.
-- [ ] Verify the project builds cleanly for `esp32c5` with NimBLE enabled.
+### Phase 1: ESP-IDF Configuration & Component Setup — ✅ complete
+- [x] Enable Bluetooth and NimBLE in `sdkconfig` (`CONFIG_BT_ENABLED`, `CONFIG_BT_NIMBLE_ENABLED`).
+- [x] Disable Bluedroid if enabled to save RAM and flash space. *(single-stack Kconfig: `# CONFIG_BT_BLUEDROID_ENABLED is not set` in the generated sdkconfig)*
+- [x] Create a new component at `firmware/components/ble_server/` with `CMakeLists.txt`, `include/ble_server.h`, and `ble_server.c`.
+- [x] Verify the project builds cleanly for `esp32c5` with NimBLE enabled. *(verified 2026-12-29: c5 image 0xaa8f0, 33% of the 1 MB app partition free)*
 
-### Phase 2: GATT Server & Advertising
-- [ ] Generate and finalize custom 128-bit UUIDs for the Service, Engine Metrics characteristic, and DTC characteristic.
-- [ ] Initialize the NimBLE host stack and configure GAP advertising with device name `HiSun-MT05` and the custom Service UUID.
-- [ ] Implement GATT server callbacks for connect, disconnect (with automatic re-advertising), read, and CCCD subscribe/unsubscribe events.
-- [ ] Expose a thread-safe API in `ble_server.h` (e.g., `ble_server_notify_metrics(...)` and `ble_server_is_subscribed()`).
+### Phase 2: GATT Server & Advertising — ✅ complete
+- [x] Generate and finalize custom 128-bit UUIDs for the Service, Engine Metrics characteristic, and DTC characteristic.
+- [x] Initialize the NimBLE host stack and configure GAP advertising with device name `HiSun-MT05` and the custom Service UUID.
+- [x] Implement GATT server callbacks for connect, disconnect (with automatic re-advertising), read, and CCCD subscribe/unsubscribe events.
+- [x] Expose a thread-safe API in `ble_server.h` (e.g., `ble_server_notify_metrics(...)` and `ble_server_is_subscribed()`).
 
-### Phase 3: K-Line / BLE Decoupling
-- [ ] Define a shared `engine_metrics_t` struct matching `config/parameters.json` (RPM, coolant temp, battery voltage, TPS, etc.).
-- [ ] Protect `engine_metrics_t` with a FreeRTOS mutex or pass snapshots via a single-item queue (`xQueueOverwrite`).
-- [ ] Create a FreeRTOS BLE notify task running at **5–10 Hz** (100–200 ms interval) so BLE traffic does not block K-Line timing or `0x3E` keep-alive.
-- [ ] Serialize `engine_metrics_t` into the target payload format (JSON matching the planned RPi UART schema, or packed binary).
+### Phase 3: K-Line / BLE Decoupling — ✅ complete (mock data)
+- [x] Define a shared `engine_metrics_t` struct matching `config/parameters.json` (RPM, coolant temp, battery voltage, TPS, etc.). *(6-byte packed struct in `obdii_bridge.h`)*
+- [x] Protect `engine_metrics_t` with a FreeRTOS mutex or pass snapshots via a single-item queue (`xQueueOverwrite`). *(lock-protected snapshot in `ble_server`)*
+- [x] Create a FreeRTOS BLE notify task running at **5–10 Hz** (100–200 ms interval) so BLE traffic does not block K-Line timing or `0x3E` keep-alive. *(10 Hz mock task; feed it from the real poller next)*
+- [x] Serialize `engine_metrics_t` into the target payload format (JSON matching the planned RPi UART schema, or packed binary). *(packed binary — 6 bytes, fits the default ATT MTU)*
 
 ### Phase 4: Bench Testing (Generic iOS BLE App)
-- [ ] Flash firmware to the ESP32-C5 and confirm `HiSun-MT05` appears in **nRF Connect** or **LightBlue** on iPhone/iPad.
-- [ ] Subscribe to the Engine Metrics characteristic and confirm mock/bench data updates at 5–10 Hz.
+- [x] Flash firmware to the ESP32-C5 and confirm `HiSun-MT05` appears in **nRF Connect** or **LightBlue** on iPhone/iPad. *(done on the ESP32-C6 stand-in, 2026-12-29 — C5 board on order; verify on C5 when it arrives)*
+- [x] Subscribe to the Engine Metrics characteristic and confirm mock/bench data updates at 5–10 Hz. *(10 Hz verified over the air)*
 - [ ] Connect to the Delphi MT-05 ECU (or simulator) and verify live RPM, coolant temperature, voltage, and TPS updates.
 - [ ] Test disconnect/reconnect behavior (power-cycling the phone/iPad Bluetooth or walking out of range) and verify the ESP32-C5 resumes advertising cleanly.
 
@@ -93,5 +106,5 @@ Using the same JSON schema planned for the USB/UART bridge to the Raspberry Pi a
 - [ ] Add connection status indicator and stale-data timeout warning (e.g., if no packet received for >1 s).
 
 ### Phase 6: Documentation & RPi Parity
-- [ ] Document the BLE GATT UUIDs, payload schema, and update rate in `docs/PROTOCOL.md` or `docs/API/`.
+- [x] Document the BLE GATT UUIDs, payload schema, and update rate in `docs/PROTOCOL.md` or `docs/API/`. *(documented in this file: GATT profile, 6-byte payload layout, 10 Hz update rate; `ble_server.h` mirrors the client-facing API)*
 - [ ] Update `README.md` roadmap to reflect the BLE iPad/iPhone milestone.

@@ -1,12 +1,14 @@
-# HANDOFF — BLE milestone (bench-verified over the air; next: Phase 3)
+# HANDOFF — BLE milestone (bench-verified; payload now packed binary; next: real K-Line feed)
 
 Snapshot of the current state so the next session can resume without
 re-discovering anything. Written 2026-12-28 (first edition, mid-task:
 build red); updated 2026-12-28 after the build went green and the
-milestone was committed as `2823f01`; **updated 2026-12-29 after the
-Mac bench test passed** — the fixed build (`577af9b`) advertises,
-connects, and streams telemetry over the air (see Remaining work).
-Next action is Phase 3 in the sandbox.
+milestone was committed as `2823f01`; **updated 2026-12-29** — the Mac
+bench test passed (advertises, connects, streams) and the metrics
+payload is now a 6-byte packed binary (`6b402c6`); the BLE plan task
+list (`docs/hisun-dashboard-ble-plan.md` §4) is current. Next action:
+the user re-flashes for the binary re-verify, then the real K-Line
+poller feeds `ble_server_notify_metrics()`.
 
 ## Project in one paragraph
 
@@ -26,10 +28,12 @@ Committed on `main`: `17b3a8c` initial → `54462b0` component restructure
 → `af7ab9a` CLAUDE.md/gitignore → `30efc62` C6 stand-in target →
 `712a902` BLE plan doc → `2823f01` the BLE milestone (ble_server
 component, main.c + main CMakeLists changes, `sdkconfig.defaults`,
-`.gitignore` fixes) → `5863ad3` this handoff → **`577af9b` the two
-runtime BLE fixes** (adv fields split between advertisement + scan
+`.gitignore` fixes) → `5863ad3` this handoff → `577af9b` the two
+runtime BLE fixes (adv fields split between advertisement + scan
 response — the combined 36-byte packet failed with `BLE_HS_EMSGSIZE`
-and never advertised; GATT handle log moved from init to on_sync).
+and never advertised; GATT handle log moved from init to on_sync) →
+`3923d73` handoff (bench-verified) + MTU note → **`6b402c6` packed
+binary metrics payload** → `2025523` 4 MB flash pin.
 Working tree is clean apart from this file.
 
 **Not pushed.** The Mac sees this exact tree (`/Volumes/SanDisk/…`), so
@@ -44,9 +48,13 @@ The original gitignore bug is fixed: `!sdkconfig.defaults` negation after
 
 `idf.py -B build-sandbox build` (target `esp32c6`, IDF 6.1.1) succeeds:
 
-- App image `0xa3c90` (≈653 KB) — 36% free of the 1 MB app partition.
+- App image `0xa3db0` (≈653 KB) — 36% free of the 1 MB app partition.
   (Grew from ~210 KB pre-BT; the NimBLE host+controller libraries are
   the bulk. Still fits with margin.)
+- **`esp32c5` builds too** (verified 2026-12-29): image `0xaa8f0`
+  (≈680 KB), 33% of the 1 MB app partition free — NimBLE works on the
+  production chip, so the C6 stand-in is purely a hardware-timing
+  matter, not a capability one.
 - **Static DIRAM: 96,571 / 452,112 bytes (21%)** — 355 KB left for heap.
 - Runtime free heap cannot be checked from the sandbox (no USB/hardware).
   The two "free internal heap" log lines (after init and after sync)
@@ -121,16 +129,24 @@ explicit `esp_host_controller_init` — set `ble_hs_cfg` → services init →
   and the other machine's `idf.py` then no-ops with a
   "configured with /Users/doug/… python" message. Both dirs are gitignored.
 - `firmware/sdkconfig` is shared (gitignored) — both machines re-derive it
-  from `sdkconfig.defaults`; last `set-target`/config wins, and it
-  self-heals on the next build. Current: `esp32c6` + BT.
+  from `sdkconfig.defaults` when `idf.py set-target` runs. Current:
+  `esp32c6` + BT + 4 MB flash. **Gotcha learned 2026-12-29:** a plain
+  `idf.py build` does *not* pick up new defaults for an option already
+  explicitly set in the shared sdkconfig — only `set-target` regenerates
+  from defaults. (That is how the 4 MB flash size silently regressed to
+  the 2 MB IDF default after a `set-target` round trip; it is now pinned
+  in `sdkconfig.defaults`, `2025523`.)
 - Flashing/monitoring is **host-side only** (Mac, `/dev/cu.usbmodem*` —
   the sandbox has no USB). The `waiting for download / ERROR: read failed`
   lines on the Mac are a benign re-enumeration artifact.
 - The Mac's IDF appears to be 6.1.x (`/Users/doug/.espressif/python_env/
   idf6.1_py3.13_env`). If the Mac build fails on `ble_server` API errors,
   confirm its exact IDF version — the code targets 6.1.1's NimBLE.
-- C6 flash size is 4 MB in the build config (esptool output confirms;
-  app partition 1 MB — plenty of margin now).
+- C6 flash size is 4 MB (esptool output confirms; app partition 1 MB —
+  plenty of margin now). If the production C5 turns out to be a 2 MB
+  module, `--flash-size 4MB` will fail at flash time — re-select 2 MB
+  in `idf.py menuconfig` on the C5 machine (survives builds, dies on
+  `set-target`).
 
 ## Remaining work, in order
 
@@ -149,16 +165,31 @@ explicit `esp_host_controller_init` — set `ble_hs_cfg` → services init →
    real PID/DTC payloads land, keep each notification ≤ negotiated
    MTU − 3 (short JSON keys, compact packed-binary struct, or
    chunking).
-2. **If post-sync free heap is low:** trim via `sdkconfig.defaults` —
+2. **User on Mac (re-verify the binary payload):** `idf.py build flash`
+   in `firmware/` (uses `build/`), then in nRF Connect expect **6 hex
+   bytes per notification, not JSON** — decode per the plan doc's
+   table, e.g. `82 0D 52 00 8A 0F` = 3450 rpm, 82 °C, 13.8 V, 15 % tps.
+   Same session, knock out the plan's last open Phase 4 item:
+   disconnect/reconnect (kill phone BT / walk out of range) and confirm
+   a clean re-advertised `HiSun-MT05`.
+3. **If post-sync free heap is low:** trim via `sdkconfig.defaults` —
    candidates: `CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE` (currently 4096;
    raise to 8192 rather than lower it), disable unused GATT/audio
    services, controller buffer pool sizes. Rebuild in the sandbox to
    confirm before re-flashing.
-3. **Phase 3 (next milestone):** replace the mock task with the real
-   K-Line poller — `obdii_read_all()` + a polling task feeding
-   `ble_server_notify_metrics()`; add battery voltage (PID 0x42) to
-   `obdii_data_t`/`parameters.json`; DTC **notify** characteristic (the
-   DTC char is currently Read-only returning 0x00).
+4. **Real K-Line feed (the data-source half of plan Phase 3):** wire
+   the `obdii_bridge` poller to `ble_server_notify_metrics()` — the
+   struct + 6-byte serialization half is done (`6b402c6`); add battery
+   voltage (PID 0x42) to `parameters.json` + `obdii_data_t` so it can
+   reach `volt_x10`; define the DTC payload (packed struct, notify on
+   change — the DTC char is currently Read-only returning 0x00). Wants
+   the MT-05 ECU or a K-Line simulator on the bench.
+5. **C5 board arrival:** verify its flash module size (2 MB ⇒ the
+   pinned 4 MB default fails at flash — see conventions), wire the
+   real K-Line pins per `kline_config.h`, re-run the Phase 4 checklist
+   on C5.
+6. **README roadmap** (plan Phase 6, the one open item there): add the
+   BLE milestone — a five-line edit, do it with the next doc pass.
 
 ## Environment gotchas (this sandbox)
 
