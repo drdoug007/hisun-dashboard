@@ -129,12 +129,12 @@ single `00` byte, so clients should treat "1 byte, 0x00" and
 - [ ] Connect to the Delphi MT-05 ECU (or simulator) and verify live RPM, coolant temperature, voltage, and TPS updates.
 - [x] Test disconnect/reconnect behavior (power-cycling the phone/iPad Bluetooth or walking out of range) and verify the ESP32-C5 resumes advertising cleanly. *(2026-12-29, C6 stand-in: phone-side termination — reason 531 = 0x213, the host-encoded HCI 0x13 "remote user terminated" — re-advertised within 20 ms; client reconnected 5.4 s later)*
 
-### Phase 5: iPad / iPhone Dashboard UI
-- [ ] Choose the display approach (`SwiftUI + CoreBluetooth`, `Bluefy + Web Bluetooth`, or `Flutter`).
-- [ ] Implement BLE scanning filtered by Service UUID `4fafc201-1fb5-459e-8fcc-c5c9c331914b`.
-- [ ] Subscribe to Engine Metrics notifications and parse the incoming payload.
-- [ ] Build initial gauge UI (RPM tach, coolant temp warning indicator, battery voltage, TPS bar).
-- [ ] Add connection status indicator and stale-data timeout warning (e.g., if no packet received for >1 s).
+### Phase 5: iPad / iPhone Dashboard UI — ✅ complete (app in `swift/HiSunDashboard`)
+- [x] Choose the display approach (`SwiftUI + CoreBluetooth`, `Bluefy + Web Bluetooth`, or `Flutter`).
+- [x] Implement BLE scanning filtered by Service UUID `4fafc201-1fb5-459e-8fcc-c5c9c331914b`. *(plus auto-rescan on disconnect)*
+- [x] Subscribe to Engine Metrics notifications and parse the incoming payload. *(6-byte parser; signed coolant decode)*
+- [x] Build initial gauge UI (RPM tach, coolant temp warning indicator, battery voltage, TPS bar).
+- [x] Add connection status indicator and stale-data timeout warning (e.g., if no packet received for >1 s). *(1 s watchdog; UI dims when stale)*
 
 ### Phase 6: Documentation & RPi Parity — ✅ complete
 - [x] Document the BLE GATT UUIDs, payload schema, and update rate in `docs/PROTOCOL.md` or `docs/API/`. *(documented in this file: GATT profile, both payload layouts, 10 Hz update rate; `ble_server.h` mirrors the client-facing API)*

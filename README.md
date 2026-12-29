@@ -12,9 +12,9 @@ A custom dashboard system for the HiSun Sector 250 UTV using ESP32-C5 and Raspbe
 
 ```
 ┌─────────────┐      K-Line       ┌─────────────┐      USB/UART    ┌──────────────┐
-│  Delphi    │◄────────────────►│   ESP32-C5  │◄──────────────►│ Raspberry Pi  │
-│   MT-05    │                   │  (Bridge)  │                 │  Dashboard   │
-└─────────────┘                   └─────────────┘                 └──────────────┘
+│  Delphi     │◄─────────────────►│   ESP32-C5  │◄────────────────►│ Raspberry Pi │
+│   MT-05     │                   │  (Bridge)   │                  │  Dashboard   │
+└─────────────┘                   └─────────────┘                  └──────────────┘
 ```
 
 ## Project Structure

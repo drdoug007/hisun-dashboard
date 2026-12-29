@@ -5,11 +5,12 @@ re-discovering anything. Written 2026-12-28 (first edition, mid-task:
 build red); updated 2026-12-28 after the build went green and the
 milestone was committed as `2823f01`; **updated 2026-12-29** — the Mac
 bench test passed (advertises, connects, streams), the metrics payload
-is a 6-byte packed binary (`6b402c6`), and the re-verify +
-disconnect/reconnect round is done; the BLE plan task list
-(`docs/hisun-dashboard-ble-plan.md` §4) is current. Next action: the
-real K-Line feed (needs the MT-05 ECU or a K-Line simulator on the
-bench).
+is a 6-byte packed binary (`6b402c6`), the re-verify +
+disconnect/reconnect round is done, and the user's **SwiftUI app
+(`swift/HiSunDashboard`) builds and connects over BLE** — the whole
+plan is now checked off except the ECU/simulator bench item. Next
+action: the real K-Line feed (needs the MT-05 ECU or a K-Line
+simulator on the bench).
 
 ## Project in one paragraph
 
@@ -35,9 +36,11 @@ response — the combined 36-byte packet failed with `BLE_HS_EMSGSIZE`
 and never advertised; GATT handle log moved from init to on_sync) →
 `3923d73` handoff (bench-verified) + MTU note → `6b402c6` packed
 binary metrics payload → `2025523` 4 MB flash pin → `d18a684` this
-handoff (plan task list current) → `135a253` handoff (disconnect/
-reconnect verified) → this review-fix commit.
-Working tree is clean apart from this file.
+handoff (plan task list current; user pushed to origin) →
+`135a253` handoff (disconnect/reconnect verified) → `4f45534` review
+fixes (hex example, UUID table, DTC spec, README) → this commit.
+Working tree: untracked `swift/` — the user's Xcode app, deliberately
+not committed (pbxproj carries machine paths; user's call).
 
 **Pushed.** `origin/main` = `drdoug007/hisun-dashboard`; the user
 pushed from the Mac up to `d18a684` (2026-12-29), which is the copy an
