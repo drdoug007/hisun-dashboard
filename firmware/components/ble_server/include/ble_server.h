@@ -34,7 +34,8 @@ esp_err_t ble_server_init(void);
  *
  * Safe to call from any task.
  *
- * @param data  Payload bytes (JSON, <= BLE_SERVER_MAX_PAYLOAD)
+ * @param data  Payload bytes (packed engine_metrics_t,
+ *              <= BLE_SERVER_MAX_PAYLOAD)
  * @param len   Payload length
  * @return ESP_OK if the snapshot was stored (and not-subscribed is
  *         not an error); ESP_FAIL if a subscribed notify failed

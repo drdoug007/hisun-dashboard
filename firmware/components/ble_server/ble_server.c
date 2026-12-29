@@ -1,4 +1,3 @@
-#include <stdio.h>
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
@@ -19,6 +18,7 @@
 #include "services/gatt/ble_svc_gatt.h"
 
 #include "ble_server.h"
+#include "obdii_bridge.h"
 
 static const char *TAG = "BLE_SERVER";
 
@@ -260,18 +260,18 @@ ble_server_mock_task(void *arg)
         /* 8 s period: 800 -> 4000 -> 800 rpm triangle */
         int t = (cycle++) % 160;
         int phase = t < 80 ? t : 159 - t;        /* 0..80 */
-        int rpm = 800 + 3200 * phase / 80;
-        int coolant = 82 + (t % 5);
-        int tps = 10 + 20 * (phase % 41) / 40;
 
-        char json[BLE_SERVER_MAX_PAYLOAD];
-        int len = snprintf(json, sizeof(json),
-                           "{\"rpm\":%d,\"coolant_c\":%d,\"volt\":13.8,\"tps\":%d}",
-                           rpm, coolant, tps);
+        engine_metrics_t m;
+        m.rpm = (uint16_t)(800 + 3200 * phase / 80);
+        m.coolant_c = (int16_t)(82 + (t % 5));
+        m.volt_x10 = 138;        /* 13.8 V: static until PID 0x42 is polled */
+        m.tps = (uint8_t)(10 + 20 * (phase % 41) / 40);
 
-        /* Snapshot is stored unconditionally; the notify itself is a
-         * no-op until a client subscribes. */
-        (void)ble_server_notify_metrics((const uint8_t *)json, (size_t)len);
+        /* 6 bytes — fits the default 23-byte ATT MTU even for clients
+         * that never exchange a larger one. Snapshot is stored
+         * unconditionally; the notify itself is a no-op until a client
+         * subscribes. */
+        (void)ble_server_notify_metrics((const uint8_t *)&m, sizeof(m));
 
         vTaskDelay(pdMS_TO_TICKS(100));
     }

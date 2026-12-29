@@ -50,6 +50,28 @@ typedef struct {
 } obdii_data_t;
 
 /**
+ * Packed payload for the BLE Engine Metrics characteristic.
+ *
+ * Fixed 6-byte little-endian layout — deliberately smaller than the
+ * default 23-byte ATT MTU (20 usable) so notifications are never
+ * truncated even for clients that do not exchange a larger MTU
+ * (see docs/hisun-dashboard-ble-plan.md). Both the Read and the
+ * Notify of the metrics characteristic carry exactly this structure.
+ *
+ * The Raspberry Pi UART bridge keeps the JSON schema; this binary
+ * shape is the BLE-client encoding of the same values.
+ */
+typedef struct __attribute__((packed)) {
+    uint16_t rpm;          /* offset 0: engine speed, rpm        */
+    int16_t  coolant_c;    /* offset 2: coolant temperature, °C  */
+    uint8_t  volt_x10;     /* offset 4: battery voltage, 0.1 V   */
+    uint8_t  tps;          /* offset 5: throttle position, %     */
+} engine_metrics_t;
+
+_Static_assert(sizeof(engine_metrics_t) == 6,
+               "engine_metrics_t must keep its 6-byte client layout");
+
+/**
  * Initialize OBD-II bridge interface
  *
  * @return ESP_OK on success
