@@ -2,3 +2,10 @@
 # (see docs/hisun-dashboard-ble-plan.md)
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
+
+# Flash size: the bench ESP32-C6 board is a 4 MB module (the C6's IDF
+# default is 2 MB). Keep 4 MB so `idf.py flash` works on it. If the
+# production ESP32-C5 board turns out to be a 2 MB variant, override
+# with a per-machine `idf.py menuconfig` → Flash size (the default
+# partition table fits either way).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
