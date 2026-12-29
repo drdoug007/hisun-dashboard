@@ -1,10 +1,12 @@
-# HANDOFF — BLE milestone (committed; awaiting bench test on Mac)
+# HANDOFF — BLE milestone (bench-verified over the air; next: Phase 3)
 
 Snapshot of the current state so the next session can resume without
 re-discovering anything. Written 2026-12-28 (first edition, mid-task:
-build red); **updated 2026-12-28 after the build went green and the
-milestone was committed as `2823f01`** — the only remaining sandbox
-work is done. Next action is on the user's Mac.
+build red); updated 2026-12-28 after the build went green and the
+milestone was committed as `2823f01`; **updated 2026-12-29 after the
+Mac bench test passed** — the fixed build (`577af9b`) advertises,
+connects, and streams telemetry over the air (see Remaining work).
+Next action is Phase 3 in the sandbox.
 
 ## Project in one paragraph
 
@@ -22,9 +24,13 @@ the real K-Line poller exists (plan Phase 3).
 
 Committed on `main`: `17b3a8c` initial → `54462b0` component restructure
 → `af7ab9a` CLAUDE.md/gitignore → `30efc62` C6 stand-in target →
-`712a902` BLE plan doc → **`2823f01` the BLE milestone** (ble_server
+`712a902` BLE plan doc → `2823f01` the BLE milestone (ble_server
 component, main.c + main CMakeLists changes, `sdkconfig.defaults`,
-`.gitignore` fixes). Working tree is clean apart from this file.
+`.gitignore` fixes) → `5863ad3` this handoff → **`577af9b` the two
+runtime BLE fixes** (adv fields split between advertisement + scan
+response — the combined 36-byte packet failed with `BLE_HS_EMSGSIZE`
+and never advertised; GATT handle log moved from init to on_sync).
+Working tree is clean apart from this file.
 
 **Not pushed.** The Mac sees this exact tree (`/Volumes/SanDisk/…`), so
 the Mac's `idf.py build flash` needs no push. Push to
@@ -53,8 +59,9 @@ The original gitignore bug is fixed: `!sdkconfig.defaults` negation after
 
 `CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=4096` in the shared sdkconfig.
 GATT-server + advertising can live in 4 KB, but it is the tightest task
-in the stack. If the Mac serial log ever shows a FreeRTOS stack overflow
-warning / watchdog from `nimble_host`, raise it to 8192 in
+in the stack. No stack-overflow / watchdog from `nimble_host` was seen
+in the 2026-12-29 bench session, but if the Mac serial log ever shows
+one (the Phase 3 poller will add load), raise it to 8192 in
 `sdkconfig.defaults`.
 
 ## The two build errors — fixed in `2823f01`
@@ -127,17 +134,21 @@ explicit `esp_host_controller_init` — set `ble_hs_cfg` → services init →
 
 ## Remaining work, in order
 
-1. **User on Mac:** in `firmware/`, `idf.py build flash` (uses `build/`),
-   then on iPhone **nRF Connect**: find `HiSun-MT05` → connect → discover
-   service → subscribe to the `4fafc202-…` characteristic → expect JSON
-   (`{"rpm":…,"coolant_c":…,"volt":13.8,"tps":…}`) updating at 10 Hz.
-   Serial log check-list:
-   - `NimBLE host synced` + `free internal heap` line (report the number —
-     under ~150 KB ⇒ trim, step 2).
-   - `Client connected`, `Metrics subscribed`, K-Line loop continuing
-     unaffected, re-advertise after disconnecting.
-   - Watch for any FreeRTOS stack-overflow / watchdog involving the
-     `nimble_host` task (4 KB stack — see watch item above).
+1. ~~**User on Mac:** bench test~~ — **DONE (2026-12-29, on the fixed
+   build `577af9b`).** `HiSun-MT05` appeared in nRF Connect (RSSI
+   ≈ −72 dBm, adv interval ≈ 68 ms); connected; service `4fafc201-…`
+   and metrics characteristic `4fafc202-…` (Read|Notify) discovered;
+   JSON notifications streaming at 10 Hz, e.g.
+   `{"rpm":3040,"coolant_c":83,"volt":13.8,"tps":17}` — valid,
+   un-truncated ASCII. No `nimble_host` stack-overflow / watchdog, no
+   crashes. **Payload/MTU caveat for Phase 3** (also recorded in
+   `docs/hisun-dashboard-ble-plan.md`): the ≈48-byte JSON only fits
+   because iOS auto-exchanges a larger ATT MTU after connection. A
+   client that does not request a larger MTU stays at the default
+   23 bytes (20 usable) and would truncate this payload — when the
+   real PID/DTC payloads land, keep each notification ≤ negotiated
+   MTU − 3 (short JSON keys, compact packed-binary struct, or
+   chunking).
 2. **If post-sync free heap is low:** trim via `sdkconfig.defaults` —
    candidates: `CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE` (currently 4096;
    raise to 8192 rather than lower it), disable unused GATT/audio

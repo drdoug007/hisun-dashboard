@@ -29,6 +29,8 @@ Using the same JSON schema planned for the USB/UART bridge to the Raspberry Pi a
 }
 ```
 
+> **ATT MTU budget (bench-verified 2026-12-29):** the example payload above is ≈48 bytes. It only fits because iOS automatically exchanges a larger ATT MTU after connection. A client that does **not** request a larger MTU stays at the default 23 bytes (20 usable) and a longer notification will be truncated. When the real PID/DTC payloads land, keep each notification ≤ (negotiated MTU − 3): keep JSON keys short, switch the metrics characteristic to a compact packed-binary struct, or chunk large values.
+
 > **Note on Stack Selection:** Use ESP-IDF's **NimBLE** stack (`CONFIG_BT_ENABLED=y`, `CONFIG_BT_NIMBLE_ENABLED=y`) rather than Bluedroid to minimize RAM usage and firmware footprint on the ESP32-C5.
 
 ---
