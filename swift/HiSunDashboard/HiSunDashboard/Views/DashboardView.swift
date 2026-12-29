@@ -91,6 +91,13 @@ struct DashboardView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(ble.isMockMode)
+            
+            Button(ble.isRecording ? "Stop (\(ble.loggedRows))" : "Record CSV") {
+                ble.toggleRecording()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(ble.isRecording ? .red : .blue)
+            .controlSize(.small)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

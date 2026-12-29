@@ -89,3 +89,6 @@ DerivedData/
 *.dSYM.zip
 *.dSYM
 .swiftpm/
+
+# https://github.com/drdoug007/hisun-mcp project
+hisun-mcp/

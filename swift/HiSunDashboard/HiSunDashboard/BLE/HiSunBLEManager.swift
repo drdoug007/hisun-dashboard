@@ -35,6 +35,12 @@ final class HiSunBLEManager: NSObject {
     private var peripheral: CBPeripheral?
     private var watchdogTimer: Timer?
     private var mockTimer: Timer?
+    
+    private let logger = TelemetryLogger()
+    var isRecording = false
+    var lastLogPath: String?
+    var loggedRows = 0
+
 
     override init() {
         super.init()
@@ -87,6 +93,10 @@ final class HiSunBLEManager: NSObject {
             let rpm = Int(1400 + (sin(phase) * 0.5 + 0.5) * 4600)
             let tps = Int((sin(phase) * 0.5 + 0.5) * 85)
             self.metrics = EngineMetrics(rpm: rpm, coolantC: 83, voltage: 13.8, tps: tps)
+            if self.isRecording {
+                self.logger.log(self.metrics)
+                self.loggedRows = self.logger.rowCount
+            }
             self.isStale = false
         }
     }
@@ -95,6 +105,18 @@ final class HiSunBLEManager: NSObject {
         mockTimer?.invalidate()
         mockTimer = nil
     }
+    
+    func toggleRecording() {
+        if isRecording {
+            logger.stopSession()
+            isRecording = false
+        } else if let url = logger.startSession() {
+            lastLogPath = url.path
+            loggedRows = 0
+            isRecording = true
+        }
+    }
+
 }
 
 extension HiSunBLEManager: CBCentralManagerDelegate {
@@ -175,5 +197,10 @@ extension HiSunBLEManager: CBPeripheralDelegate {
 
         metrics = decoded
         isStale = false
+
+        if isRecording {
+            logger.log(decoded)
+            loggedRows = logger.rowCount
+        }
     }
 }
