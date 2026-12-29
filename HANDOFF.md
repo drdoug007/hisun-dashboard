@@ -4,11 +4,12 @@ Snapshot of the current state so the next session can resume without
 re-discovering anything. Written 2026-12-28 (first edition, mid-task:
 build red); updated 2026-12-28 after the build went green and the
 milestone was committed as `2823f01`; **updated 2026-12-29** — the Mac
-bench test passed (advertises, connects, streams) and the metrics
-payload is now a 6-byte packed binary (`6b402c6`); the BLE plan task
-list (`docs/hisun-dashboard-ble-plan.md` §4) is current. Next action:
-the user re-flashes for the binary re-verify, then the real K-Line
-poller feeds `ble_server_notify_metrics()`.
+bench test passed (advertises, connects, streams), the metrics payload
+is a 6-byte packed binary (`6b402c6`), and the re-verify +
+disconnect/reconnect round is done; the BLE plan task list
+(`docs/hisun-dashboard-ble-plan.md` §4) is current. Next action: the
+real K-Line feed (needs the MT-05 ECU or a K-Line simulator on the
+bench).
 
 ## Project in one paragraph
 
@@ -32,8 +33,9 @@ component, main.c + main CMakeLists changes, `sdkconfig.defaults`,
 runtime BLE fixes (adv fields split between advertisement + scan
 response — the combined 36-byte packet failed with `BLE_HS_EMSGSIZE`
 and never advertised; GATT handle log moved from init to on_sync) →
-`3923d73` handoff (bench-verified) + MTU note → **`6b402c6` packed
-binary metrics payload** → `2025523` 4 MB flash pin.
+`3923d73` handoff (bench-verified) + MTU note → `6b402c6` packed
+binary metrics payload → `2025523` 4 MB flash pin → `d18a684` this
+handoff (plan task list current).
 Working tree is clean apart from this file.
 
 **Not pushed.** The Mac sees this exact tree (`/Volumes/SanDisk/…`), so
@@ -165,13 +167,13 @@ explicit `esp_host_controller_init` — set `ble_hs_cfg` → services init →
    real PID/DTC payloads land, keep each notification ≤ negotiated
    MTU − 3 (short JSON keys, compact packed-binary struct, or
    chunking).
-2. **User on Mac (re-verify the binary payload):** `idf.py build flash`
-   in `firmware/` (uses `build/`), then in nRF Connect expect **6 hex
-   bytes per notification, not JSON** — decode per the plan doc's
-   table, e.g. `82 0D 52 00 8A 0F` = 3450 rpm, 82 °C, 13.8 V, 15 % tps.
-   Same session, knock out the plan's last open Phase 4 item:
-   disconnect/reconnect (kill phone BT / walk out of range) and confirm
-   a clean re-advertised `HiSun-MT05`.
+2. ~~**Re-verify the binary payload**~~ — **DONE (2026-12-29, binary
+   build).** Re-flashed and re-ran the bench; disconnect/reconnect
+   verified in the serial log: client disconnect (reason 531 = 0x213,
+   the host-encoded HCI 0x13 "remote user terminated" — i.e. the phone
+   ended the session) → NimBLE re-advertised within 20 ms → client
+   reconnected 5.4 s later, K-Line loop unaffected. Plan Phase 4 is
+   now 3 of 4; only the ECU/simulator item remains.
 3. **If post-sync free heap is low:** trim via `sdkconfig.defaults` —
    candidates: `CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE` (currently 4096;
    raise to 8192 rather than lower it), disable unused GATT/audio

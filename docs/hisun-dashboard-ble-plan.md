@@ -92,11 +92,11 @@ Example — 3450 rpm, 82 °C, 13.8 V, 15 % tps: `82 0D 52 00 8A 0F`
 - [x] Create a FreeRTOS BLE notify task running at **5–10 Hz** (100–200 ms interval) so BLE traffic does not block K-Line timing or `0x3E` keep-alive. *(10 Hz mock task; feed it from the real poller next)*
 - [x] Serialize `engine_metrics_t` into the target payload format (JSON matching the planned RPi UART schema, or packed binary). *(packed binary — 6 bytes, fits the default ATT MTU)*
 
-### Phase 4: Bench Testing (Generic iOS BLE App)
+### Phase 4: Bench Testing (Generic iOS BLE App) — 3 of 4 (only the ECU/simulator item remains)
 - [x] Flash firmware to the ESP32-C5 and confirm `HiSun-MT05` appears in **nRF Connect** or **LightBlue** on iPhone/iPad. *(done on the ESP32-C6 stand-in, 2026-12-29 — C5 board on order; verify on C5 when it arrives)*
 - [x] Subscribe to the Engine Metrics characteristic and confirm mock/bench data updates at 5–10 Hz. *(10 Hz verified over the air)*
 - [ ] Connect to the Delphi MT-05 ECU (or simulator) and verify live RPM, coolant temperature, voltage, and TPS updates.
-- [ ] Test disconnect/reconnect behavior (power-cycling the phone/iPad Bluetooth or walking out of range) and verify the ESP32-C5 resumes advertising cleanly.
+- [x] Test disconnect/reconnect behavior (power-cycling the phone/iPad Bluetooth or walking out of range) and verify the ESP32-C5 resumes advertising cleanly. *(2026-12-29, C6 stand-in: phone-side termination — reason 531 = 0x213, the host-encoded HCI 0x13 "remote user terminated" — re-advertised within 20 ms; client reconnected 5.4 s later)*
 
 ### Phase 5: iPad / iPhone Dashboard UI
 - [ ] Choose the display approach (`SwiftUI + CoreBluetooth`, `Bluefy + Web Bluetooth`, or `Flutter`).
