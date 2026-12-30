@@ -63,53 +63,58 @@ static void build_ui(lv_display_t *disp)
 
     /* Status dot + label (top center) */
     s_dot_status = lv_obj_create(scr);
-    lv_obj_set_size(s_dot_status, 12, 12);
+    lv_obj_set_size(s_dot_status, 16, 16);
     lv_obj_set_style_radius(s_dot_status, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(s_dot_status, 0, 0);
     lv_obj_set_style_bg_color(s_dot_status, lv_color_hex(0xFF9500), 0);
-    lv_obj_align(s_dot_status, LV_ALIGN_TOP_MID, -58, 72);
+    lv_obj_align(s_dot_status, LV_ALIGN_TOP_MID, -78, 76);
 
     s_lbl_status = lv_label_create(scr);
     lv_label_set_text(s_lbl_status, "Connecting...");
     lv_obj_set_style_text_color(s_lbl_status, lv_color_hex(0xAAAAAA), 0);
-    lv_obj_align_to(s_lbl_status, s_dot_status, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+    lv_obj_set_style_text_font(s_lbl_status, &lv_font_montserrat_20, 0);
+    lv_obj_align_to(s_lbl_status, s_dot_status, LV_ALIGN_OUT_RIGHT_MID, 10, 0);
 
     /* Big RPM value */
     s_lbl_rpm = lv_label_create(scr);
     lv_label_set_text(s_lbl_rpm, "0");
     lv_obj_set_style_text_color(s_lbl_rpm, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(s_lbl_rpm, &lv_font_montserrat_14, 0);
-    lv_obj_align(s_lbl_rpm, LV_ALIGN_CENTER, 0, -24);
+    lv_obj_set_style_text_font(s_lbl_rpm, &lv_font_montserrat_48, 0);
+    lv_obj_align(s_lbl_rpm, LV_ALIGN_CENTER, 0, -28);
 
     lv_obj_t *lbl_unit = lv_label_create(scr);
     lv_label_set_text(lbl_unit, "RPM");
     lv_obj_set_style_text_color(lbl_unit, lv_color_hex(0x888888), 0);
-    lv_obj_align_to(lbl_unit, s_lbl_rpm, LV_ALIGN_OUT_BOTTOM_MID, 0, 4);
+    lv_obj_set_style_text_font(lbl_unit, &lv_font_montserrat_20, 0);
+    lv_obj_align_to(lbl_unit, s_lbl_rpm, LV_ALIGN_OUT_BOTTOM_MID, 0, 2);
 
     /* Coolant & Battery row */
     s_lbl_coolant = lv_label_create(scr);
     lv_label_set_text(s_lbl_coolant, "-- C");
     lv_obj_set_style_text_color(s_lbl_coolant, lv_color_hex(0x4CD964), 0);
-    lv_obj_align(s_lbl_coolant, LV_ALIGN_CENTER, -72, 68);
+    lv_obj_set_style_text_font(s_lbl_coolant, &lv_font_montserrat_28, 0);
+    lv_obj_align(s_lbl_coolant, LV_ALIGN_CENTER, -96, 68);
 
     s_lbl_batt = lv_label_create(scr);
     lv_label_set_text(s_lbl_batt, "--.- V");
     lv_obj_set_style_text_color(s_lbl_batt, lv_color_hex(0xFF9F0A), 0);
-    lv_obj_align(s_lbl_batt, LV_ALIGN_CENTER, 72, 68);
+    lv_obj_set_style_text_font(s_lbl_batt, &lv_font_montserrat_28, 0);
+    lv_obj_align(s_lbl_batt, LV_ALIGN_CENTER, 96, 68);
 
     /* TPS bar (bottom) */
     s_lbl_tps = lv_label_create(scr);
     lv_label_set_text(s_lbl_tps, "TPS 0%");
     lv_obj_set_style_text_color(s_lbl_tps, lv_color_hex(0xAAAAAA), 0);
-    lv_obj_align(s_lbl_tps, LV_ALIGN_BOTTOM_MID, 0, -98);
+    lv_obj_set_style_text_font(s_lbl_tps, &lv_font_montserrat_20, 0);
+    lv_obj_align(s_lbl_tps, LV_ALIGN_BOTTOM_MID, 0, -104);
 
     s_bar_tps = lv_bar_create(scr);
-    lv_obj_set_size(s_bar_tps, 180, 12);
+    lv_obj_set_size(s_bar_tps, 220, 18);
     lv_bar_set_range(s_bar_tps, 0, 100);
     lv_bar_set_value(s_bar_tps, 0, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s_bar_tps, lv_color_hex(0x262626), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_bar_tps, lv_color_hex(0x0A84FF), LV_PART_INDICATOR);
-    lv_obj_align(s_bar_tps, LV_ALIGN_BOTTOM_MID, 0, -76);
+    lv_obj_align(s_bar_tps, LV_ALIGN_BOTTOM_MID, 0, -74);
 
     lvgl_port_unlock();
 }
@@ -199,8 +204,6 @@ esp_err_t display_init(void)
     }
     lv_display_add_event_cb(disp, co5300_rounder_cb, LV_EVENT_INVALIDATE_AREA, NULL);
 
-    lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_0);
-
     build_ui(disp);
     ESP_LOGI(TAG, "AMOLED UI ready");
     return ESP_OK;
@@ -247,5 +250,4 @@ void display_update(const engine_metrics_t *m, bool stale, bool connected)
     }
 
     lvgl_port_unlock();
-    lv_obj_invalidate(lv_screen_active());
 }
