@@ -12,6 +12,11 @@
  * Advertises as "HiSun-MT05" and exposes engine telemetry as a
  * Notify characteristic so an iPhone/iPad (or nRF Connect, for bench
  * testing) receives live metrics at 5-10 Hz.
+ *
+ * Up to CONFIG_BT_NIMBLE_MAX_CONNECTIONS clients may be connected at
+ * once (e.g. the phone app and the Waveshare AMOLED display); whenever
+ * there is room for another the device keeps re-advertising, and every
+ * notification is fanned out to all subscribed clients.
  */
 
 /* Maximum size of one metrics payload (JSON). */
@@ -29,8 +34,8 @@
 esp_err_t ble_server_init(void);
 
 /**
- * Store the latest metrics snapshot and, if a client is connected and
- * subscribed, push it via GATT Notify.
+ * Store the latest metrics snapshot and, for every client that is
+ * connected and subscribed, push it via GATT Notify.
  *
  * Safe to call from any task.
  *
@@ -38,12 +43,14 @@ esp_err_t ble_server_init(void);
  *              <= BLE_SERVER_MAX_PAYLOAD)
  * @param len   Payload length
  * @return ESP_OK if the snapshot was stored (and not-subscribed is
- *         not an error); ESP_FAIL if a subscribed notify failed
+ *         not an error); ESP_FAIL if at least one client was
+ *         subscribed but no notify was delivered
  */
 esp_err_t ble_server_notify_metrics(const uint8_t *data, size_t len);
 
 /**
- * True while a client is subscribed to the metrics characteristic.
+ * True while at least one client is subscribed to the metrics
+ * characteristic.
  */
 bool ble_server_is_subscribed(void);
 

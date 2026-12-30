@@ -3,6 +3,15 @@
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 
+# Concurrent connections: the phone/iPad app and the Waveshare AMOLED
+# display connect at the same time, plus one of headroom for a
+# reconnect overlap. 3 is the IDF default (and what the bench build
+# already runs); pin it so `idf.py set-target` regeneration cannot
+# silently regress it. The NimBLE host conn pool is sized from this
+# value, and ble_server keeps one slot per connection (~1 kB DRAM per
+# connection on the C6).
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=3
+
 # Flash size: the bench ESP32-C6 board is a 4 MB module (the C6's IDF
 # default is 2 MB). Keep 4 MB so `idf.py flash` works on it. If the
 # production ESP32-C5 board turns out to be a 2 MB variant, override

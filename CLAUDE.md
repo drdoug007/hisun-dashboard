@@ -20,14 +20,23 @@ This sets `IDF_PATH`/`IDF_TOOLS_PATH`, activates the venv, and puts `idf.py`/`es
 
 ### Building the firmware
 
-Target chip: **ESP32-C5** (`esp32c5`).
+Production chip is the **ESP32-C5** (on order); the current bench board
+is an **ESP32-C6 stand-in**, and the shared `firmware/sdkconfig`
+therefore targets `esp32c6` (check `CONFIG_IDF_TARGET=`). The code is
+chip-neutral and both targets build.
 
 ```bash
 source /home/agent/.espressif/tools/activate_idf_v6.1.1.sh
 cd firmware
-idf.py set-target esp32c5   # once per build directory / after target change
-idf.py build                 # artifacts (.bin/.elf/.map) under firmware/build/
+idf.py -B build-sandbox build   # sandbox build dir; the Mac uses firmware/build/
 ```
+
+Gotchas: `idf.py set-target` **regenerates the shared `firmware/sdkconfig`**
+from `sdkconfig.defaults` (the Mac and sandbox share one working tree, so the
+Mac sees it too) — only run it when a target/defaults change is intended. And
+a plain `idf.py build` does **not** pick up new `sdkconfig.defaults` values
+for an option already explicitly set in the existing `sdkconfig` — only
+`set-target` applies those.
 
 **Flashing and monitoring require the host machine.** The sandbox has no USB passthrough: no `/dev/ttyUSB*`, `/dev/cu.*`, or `/dev/serial` devices exist inside, so `idf.py flash` / `idf.py monitor` and esptool cannot reach the board from here. The workflow is:
 
@@ -38,8 +47,9 @@ idf.py build                 # artifacts (.bin/.elf/.map) under firmware/build/
 ## Repository layout
 
 - `firmware/` — the ESP-IDF application
-  - `main/` — application entry point (`main.c`; its CMakeLists REQUIRES both components below)
-  - `components/kline_protocol/`, `components/obdii_bridge/` — project components
+  - `main/` — application entry point (`main.c`; its CMakeLists REQUIRES the components below)
+  - `components/ble_server/` — NimBLE GATT server (`HiSun-MT05`, up to 3 simultaneous clients; see `docs/hisun-dashboard-ble-plan.md`)
+  - `components/kline_protocol/`, `components/obdii_bridge/` — K-Line / Delphi MT-05 protocol stack
 - `scripts/` — helper wrappers (`build.sh`, `flash.sh`, `monitor.sh`). Note: these have bugs (e.g. an `idpf.py` typo in build.sh); prefer plain `idf.py` commands.
 - `esp-idf/` — a separate clone of the ESP-IDF framework (git-ignored, master branch). Builds use the v6.1.1 installation under `~/.espressif`, **not** this clone.
 - `config/parameters.json` — dashboard parameter definitions

@@ -88,7 +88,7 @@ single `00` byte, so clients should treat "1 byte, 0x00" and
 2. **Task 2 — BLE Notify Task:**
    - Reads the latest `engine_metrics_t` snapshot every ~150 ms.
    - Publishes the 6-byte packed `engine_metrics_t` struct (the JSON schema is what the RPi UART bridge uses).
-   - Calls `ble_gatts_chr_updated()` if an iOS/iPadOS client is connected and subscribed to notifications.
+   - Calls `ble_gatts_notify()` for **each** client that is connected and subscribed to notifications (up to `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` at once — e.g. the phone app and the AMOLED display).
 
 ---
 

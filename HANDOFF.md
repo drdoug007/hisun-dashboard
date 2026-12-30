@@ -8,9 +8,14 @@ bench test passed (advertises, connects, streams), the metrics payload
 is a 6-byte packed binary (`6b402c6`), the re-verify +
 disconnect/reconnect round is done, and the user's **SwiftUI app
 (`swift/HiSunDashboard`) builds and connects over BLE** — the whole
-plan is now checked off except the ECU/simulator bench item. Next
-action: the real K-Line feed (needs the MT-05 ECU or a K-Line
-simulator on the bench).
+plan is now checked off except the ECU/simulator bench item. **Updated
+2026-12-30** — multi-client BLE landed (phone + Waveshare S3 AMOLED
+display at once; `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=3` pinned,
+per-client slot table, re-advertise while there is room, notify
+fanned out per connection) — see the section below. Both `esp32c6`
+and `esp32c5` build green. Pending: two-central bench verification on
+the Mac. Next action: the real K-Line feed (needs the MT-05 ECU or a
+K-Line simulator on the bench).
 
 ## Project in one paragraph
 
@@ -156,6 +161,70 @@ explicit `esp_host_controller_init` — set `ble_hs_cfg` → services init →
   module, `--flash-size 4MB` will fail at flash time — re-select 2 MB
   in `idf.py menuconfig` on the C5 machine (survives builds, dies on
   `set-target`).
+
+## Multi-client BLE (2026-12-30)
+
+The bridge now serves **two centrals at once** — the iPhone/iPad app
+and the Waveshare ESP32-S3-Touch-AMOLED-1.43 — in preparation for the
+display replacing/supplementing the phone as the in-vehicle UI.
+
+What changed in `firmware/components/ble_server/ble_server.c`:
+
+- The single global `conn_handle` + `metrics_subscribed` pair is now a
+  `ble_client_t` table sized `CONFIG_BT_NIMBLE_MAX_CONNECTIONS`
+  (`conn_handle` + `metrics_subscribed` per slot). The NimBLE host
+  connection pool is sized from the same Kconfig value, so the host
+  can never track a connection the table cannot hold.
+- **GAP events:** connect success → take a slot, then re-advertise
+  while `count < MAX` (NimBLE stops advertising the moment a central
+  connects); failed connect / disconnect → re-advertise if not already
+  advertising (`ble_gap_adv_active()` guard prevents double
+  `adv_start`). Subscribe events update the matching slot.
+- **`ble_server_notify_metrics()`** fans out
+  `ble_gatts_notify(conn_handle, metrics_val_handle)` to **every**
+  subscribed slot — each notify re-reads the shared `metrics_latest`
+  snapshot through `gatts_access_cb()` on the host task, so all
+  clients get the same bytes. Returns `ESP_FAIL` only if ≥1 client was
+  subscribed and none were delivered.
+- `ble_server_is_subscribed()` = "at least one client subscribed".
+- **API note (v6.1.1 NimBLE):** `event->disconnect` is now a struct
+  `{ int reason; struct ble_gap_conn_desc conn; }` — the handle lives
+  at `event->disconnect.conn.conn_handle` (there is no bare
+  `conn_handle` member; the pre-2024-era `conn_handle`/`status` pair
+  from older NimBLE docs no longer exists). Also: in this tree the
+  `ble_gatts_*` server notify/indicate APIs live in `host/ble_gatt.h`
+  (there is no `host/ble_gattc.h`), and `ble_gatts_notify()` is **not**
+  deprecated (only `ble_gattc_notify_custom()` /
+  `ble_gatts_notify_multiple()` are) — it internally calls
+  `ble_gatts_notify_custom(handle, val_handle, NULL)`, which reads the
+  characteristic via the access callback.
+
+`sdkconfig.defaults` now pins `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=3`.
+The external advice that prompted this suggested `=2`; the generated
+`sdkconfig` was already 3 (the IDF default) and the bench build runs
+with it, so 3 (its own "headroom for a second round gauge or
+reconnect overlap" option) was pinned rather than downgraded. ~1 kB
+DRAM per connection on the C6 — negligible against the measured
+180–250 KB post-sync free heap.
+
+Build status: **GREEN on both targets.** `esp32c6` (bench) image
+`0xa3fc0`, 36% of the 1 MB app partition free; `esp32c5` (production)
+verified in a scratch copy (`/tmp/hisun-c5-check`) — the shared
+`firmware/sdkconfig` still targets `esp32c6` for the Mac.
+
+**Pending bench verification (user, on the Mac):** flash the new
+build, then:
+
+1. Connect the phone/iPad first → expect
+   `Client connected (handle N, 1 of 3)` and `Advertising as
+   "HiSun-MT05"` again.
+2. Connect a second central (the S3 AMOLED, or nRF Connect on another
+   phone for the bench) → expect `Client connected (handle M, 2 of 3)`;
+   advertising stops (table now 2/3 with a slot of headroom left, the
+   device would accept a third).
+3. Both clients must be receiving the 10 Hz 6-byte notifications.
+4. Drop the phone → `Client disconnected … 1 left` + re-advertise; the
+   AMOLED keeps streaming; a new phone can reconnect on top of it.
 
 ## Remaining work, in order
 
