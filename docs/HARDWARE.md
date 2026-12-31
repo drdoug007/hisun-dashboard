@@ -1,18 +1,18 @@
 # Hardware Interface Guide
 
-## ESP32-C5 to MT-05 ECU Connection
+## ESP32-C6 to MT-05 ECU Connection
 
 ### Required Components
-1. **ESP32-C5 Development Board** (Seeed Studio variant)
+1. **ESP32-C6 Development Board** (Seeed Studio XIAO ESP32C6)
 2. **UTD0423 Level Shifter** (for K-Line protocol level conversion)
 3. **J1962 Diagnostic Connector** (OBD-II style connector)
 4. **Automotive Wiring Harness** (for J1962 connection)
 
 ### Pin Configuration
 
-#### ESP32-C5 Pin Assignment (GPIO1-GPIO7 for K-Line Interface)
+#### ESP32-C6 Pin Assignment (GPIO1-GPIO7 for K-Line Interface)
 ```
-ESP32-C5 Pin Assignment (Typical):
+ESP32-C6 Pin Assignment (Typical):
 
 GPIO1 ──────► TX (Data Output to ECU)
 GPIO2 ──────► RX (Data Input from ECU)
@@ -21,6 +21,11 @@ GPIO3 ──────► GND (System Ground)
 
 Note: K-Line interface requires level shifting with UTD0423 transceiver
 ```
+
+The actual mapping lives in `firmware/components/kline_protocol/include/kline_config.h`
+(K-Line on UART1 on the C6, leaving UART0 for the debug console; placeholder
+pins TX=GPIO2 / RX=GPIO3 until the XIAO ESP32C6 wiring is finalized — note
+GPIO2 is a C6 strapping pin). Keep the table above in sync with it.
 
 #### J1962 Connector Pinout (Standard OBD-II)
 ```
@@ -46,9 +51,9 @@ Pin 16 ──────► GND (System Ground - chassis ground with battery ne
 
 ### Wiring Diagram
 
-#### Basic ESP32-C5 to J1962 Connection
+#### Basic ESP32-C6 to J1962 Connection
 ```
-ESP32-C5          UTD0423 Transceiver          J1962 Connector
+ESP32-C6          UTD0423 Transceiver          J1962 Connector
                                          
 
 GPIO1 (TX)  ──────► IN+              Pin 4  K-Line
@@ -56,7 +61,7 @@ GPIO2 (RX)  ◄────── OUT-             Pin 5  GND
 GND         ──────► GND              Pin 3  GND
 +12V        ──────► +12V             Pin 9  +12V (switched)
 
-Note: The UTD0423 transceiver converts ESP32-C5 UART levels to K-Line protocol
+Note: The UTD0423 transceiver converts ESP32-C6 UART levels to K-Line protocol
 ```
 
 ## Power Management Circuitry
@@ -77,7 +82,7 @@ Note: The UTD0423 transceiver converts ESP32-C5 UART levels to K-Line protocol
 
                                         │
                                         ▼
-                                    ESP32-C5
+                                    ESP32-C6
 
 Note: Automotive environment requires proper power conditioning for voltage spikes and noise
 ```
@@ -92,21 +97,21 @@ Note: Automotive environment requires proper power conditioning for voltage spik
 
 ## Signal Level Considerations
 
-### ESP32-C5 GPIO Characteristics
+### ESP32-C6 GPIO Characteristics
 - **Operating Voltage**: 3.3V (not 5V tolerant)
 - **GPIO Pins**: 2 general-purpose I/O pins for K-Line interface (TX/RX)
 - **Logic Levels**: 3.3V for high signal, 0V for low signal
-- **Current Limitation**: ESP32-C5 GPIO pins are limited to ~40mA max per pin
+- **Current Limitation**: ESP32-C6 GPIO pins are limited to ~40mA max per pin
 
 ### Level Shifting Requirements
-- **UTD0423 Transceiver**: Converts ESP32-C5 UART levels to K-Line protocol
+- **UTD0423 Transceiver**: Converts ESP32-C6 UART levels to K-Line protocol
 - **K-Line Interface**: Typically operates at ~12V (automotive) but uses 5-bit encoding
-- **Bidirectional Level Conversion**: ESP32-C5 TX → K-Line, K-Line → ESP32-C5 RX
+- **Bidirectional Level Conversion**: ESP32-C6 TX → K-Line, K-Line → ESP32-C6 RX
 
 ## Hardware Debugging Points
 
 ### Test Point Recommendations
-- **TP1**: ESP32-C5 3.3V Power Rail (check regulation stability)
+- **TP1**: ESP32-C6 3.3V Power Rail (check regulation stability)
 - **TP2**: K-Line Signal (verify communication timing and signal integrity)
 - **TP3**: GND (ground reference for oscilloscope measurements)
 
@@ -118,7 +123,7 @@ Note: Automotive environment requires proper power conditioning for voltage spik
 ## Fault Codes and Warning Lights
 
 ### Dashboard Warning Light Interface
-The ESP32-C5 can interface with standard OBD-II warning lights through the diagnostic connector:
+The ESP32-C6 can interface with standard OBD-II warning lights through the diagnostic connector:
 
 #### Standard OBD-II Pin Assignments for Warning Lights
 ```

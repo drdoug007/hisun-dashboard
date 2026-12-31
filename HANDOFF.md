@@ -19,10 +19,13 @@ K-Line simulator on the bench).
 
 ## Project in one paragraph
 
-HiSun Sector 250 UTV dashboard: ESP32-C5 (production, **on order**) reads
-a Delphi MT-05 ECU over K-Line (10,400 baud) and the current bench test
-runs on an **ESP32-C6 stand-in** (`kline_config.h` picks UART1 + placeholder
-pins on C6, UART0 + placeholders on C5). The BLE milestone, per
+HiSun Sector 250 UTV dashboard: the **ESP32-C6** (Seeed Studio XIAO
+ESP32C6, the **production bridge** per `docs/DEVICES.md` — the C5 plan was
+dropped: its only edge is 5 GHz Wi-Fi, which the bridge doesn't use) reads
+a Delphi MT-05 ECU over K-Line (10,400 baud). Bench tests run on the same
+C6 board (`kline_config.h` picks UART1 + placeholder pins on the C6 so
+UART0 stays free for the debug console; UART0 branch for the other
+target). The BLE milestone, per
 `docs/hisun-dashboard-ble-plan.md`, is now **implemented and building**:
 NimBLE GATT service `4fafc201-1fb5-459e-8fcc-c5c9c331914b` (metrics
 character `4fafc202-…`, Read|Notify; DTC character `4fafc203-…`, Read)
@@ -66,9 +69,10 @@ The original gitignore bug is fixed: `!sdkconfig.defaults` negation after
   (Grew from ~210 KB pre-BT; the NimBLE host+controller libraries are
   the bulk. Still fits with margin.)
 - **`esp32c5` builds too** (verified 2026-12-29): image `0xaa8f0`
-  (≈680 KB), 33% of the 1 MB app partition free — NimBLE works on the
-  production chip, so the C6 stand-in is purely a hardware-timing
-  matter, not a capability one.
+  (≈680 KB), 33% of the 1 MB app partition free — the firmware is
+  chip-neutral. (Written while the C5 was still the production plan;
+  the C6 is now the production bridge per `docs/DEVICES.md` and the C5
+  is no longer the target.)
 - **Static DIRAM: 96,571 / 452,112 bytes (21%)** — 355 KB left for heap.
 - Runtime free heap cannot be checked from the sandbox (no USB/hardware).
   The two "free internal heap" log lines (after init and after sync)
@@ -157,10 +161,11 @@ explicit `esp_host_controller_init` — set `ble_hs_cfg` → services init →
   idf6.1_py3.13_env`). If the Mac build fails on `ble_server` API errors,
   confirm its exact IDF version — the code targets 6.1.1's NimBLE.
 - C6 flash size is 4 MB (esptool output confirms; app partition 1 MB —
-  plenty of margin now). If the production C5 turns out to be a 2 MB
-  module, `--flash-size 4MB` will fail at flash time — re-select 2 MB
-  in `idf.py menuconfig` on the C5 machine (survives builds, dies on
-  `set-target`).
+  plenty of margin now). The pinned 4 MB default is correct for the
+  production C6. (If a C5 board with a 2 MB module ever shows up,
+  `--flash-size 4MB` would fail at flash time — re-select 2 MB in
+  `idf.py menuconfig` on that machine; survives builds, dies on
+  `set-target`.)
 
 ## Multi-client BLE (2026-12-30)
 
@@ -207,10 +212,11 @@ reconnect overlap" option) was pinned rather than downgraded. ~1 kB
 DRAM per connection on the C6 — negligible against the measured
 180–250 KB post-sync free heap.
 
-Build status: **GREEN on both targets.** `esp32c6` (bench) image
-`0xa3fc0`, 36% of the 1 MB app partition free; `esp32c5` (production)
-verified in a scratch copy (`/tmp/hisun-c5-check`) — the shared
-`firmware/sdkconfig` still targets `esp32c6` for the Mac.
+Build status: **GREEN on both targets.** `esp32c6` (production bridge)
+image `0xa3fc0`, 36% of the 1 MB app partition free; `esp32c5`
+(kept building for the no-longer-expected C5 hardware) verified in a
+scratch copy (`/tmp/hisun-c5-check`) — the shared `firmware/sdkconfig`
+targets `esp32c6`.
 
 **Pending bench verification (user, on the Mac):** flash the new
 build, then:
@@ -262,10 +268,12 @@ build, then:
    reach `volt_x10`; define the DTC payload (packed struct, notify on
    change — the DTC char is currently Read-only returning 0x00). Wants
    the MT-05 ECU or a K-Line simulator on the bench.
-5. **C5 board arrival:** verify its flash module size (2 MB ⇒ the
-   pinned 4 MB default fails at flash — see conventions), wire the
-   real K-Line pins per `kline_config.h`, re-run the Phase 4 checklist
-   on C5.
+5. **Production C6 wiring:** replace the placeholder K-Line pins in
+   `kline_config.h` (TX=GPIO2 / RX=GPIO3; GPIO2 is a C6 strapping pin —
+   re-verify against the XIAO ESP32C6 pinout) with the real wiring on
+   the XIAO ESP32C6, then re-run the Phase 4 checklist on the
+   production board. (The old "C5 board arrival" item is gone — the C5
+   is no longer the target per `docs/DEVICES.md`.)
 6. ~~**README roadmap**~~ — **DONE** (BLE phase section added; plan
    Phase 6 now complete).
 

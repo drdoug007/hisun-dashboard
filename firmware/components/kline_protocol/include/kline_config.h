@@ -6,11 +6,11 @@
 
 /* K-Line bus port and pin mapping.
  *
- * Production hardware (ESP32-C5): K-Line on UART0.
- *
- * Stand-in test hardware (ESP32-C6): K-Line on UART1, leaving UART0
+ * Production hardware (ESP32-C6): K-Line on UART1, leaving UART0
  * free for the 115200-baud debug console so log output stays readable
- * while verifying the firmware on a dev board.
+ * while verifying the firmware on the board.
+ *
+ * Other targets (e.g. ESP32-C5): K-Line on UART0.
  */
 #if CONFIG_IDF_TARGET_ESP32C6
 #define KLINE_UART_NUM UART_NUM_1

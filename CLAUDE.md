@@ -10,20 +10,17 @@ ESP-IDF **v6.1.1** is installed per-user via EIM (Espressif Installation Manager
 - `IDF_TOOLS_PATH` = `/home/agent/.espressif/tools` (toolchains, CMake, Ninja, OpenOCD)
 - Python venv = `/home/agent/.espressif/tools/python/v6.1.1/venv` (Python 3.13, has `idf.py`, `esptool.py`, etc.)
 
-### Activate before building
-
 ```bash
 source /home/agent/.espressif/tools/activate_idf_v6.1.1.sh
 ```
 
-This sets `IDF_PATH`/`IDF_TOOLS_PATH`, activates the venv, and puts `idf.py`/`esptool.py` on PATH. Deactivate with `/home/agent/.espressif/tools/deactivate_idf_v6.1.1.sh` (fish equivalents exist for both).
+This sets `IDF_PATH`/`IDF_TOOLS_PATH`, activates the venv, and puts `idf.py`/`esptool.py` on PATH. Deactivate with `/home/agent/.espressif/tools/deactivate_idf_v6.1.1.sh` (fish equivalents exist for both). The same rules apply to **both** ESP-IDF projects (`firmware/` and `display-s3/`); each keeps its own `build/` + `sdkconfig` (both gitignored).
+
+**Flashing and monitoring require the host machine.** The sandbox has no USB passthrough: no `/dev/ttyUSB*`, `/dev/cu.*`, or `/dev/serial` devices exist inside, so `idf.py flash` / `idf.py monitor` and esptool cannot reach the boards from here. Build in the sandbox; flash and monitor on the host (MacBook) via ESP Web Tool (Web Serial), a host-side ESP-IDF install, or `esptool.py -p <port> write_flash`.
 
 ### Building the firmware
 
-Production chip is the **ESP32-C5** (on order); the current bench board
-is an **ESP32-C6 stand-in**, and the shared `firmware/sdkconfig`
-therefore targets `esp32c6` (check `CONFIG_IDF_TARGET=`). The code is
-chip-neutral and both targets build.
+Production bridge is the **ESP32-C6** (Seeed Studio XIAO ESP32C6), promoted from bench stand-in per `docs/DEVICES.md` — the C5 (only advantage: 5 GHz Wi-Fi, which the bridge doesn't use) is not the target. The shared `firmware/sdkconfig` therefore targets `esp32c6` (check `CONFIG_IDF_TARGET=`). The code is chip-neutral and both C5/C6 targets build.
 
 ```bash
 source /home/agent/.espressif/tools/activate_idf_v6.1.1.sh
@@ -31,26 +28,40 @@ cd firmware
 idf.py -B build-sandbox build   # sandbox build dir; the Mac uses firmware/build/
 ```
 
-Gotchas: `idf.py set-target` **regenerates the shared `firmware/sdkconfig`**
-from `sdkconfig.defaults` (the Mac and sandbox share one working tree, so the
-Mac sees it too) — only run it when a target/defaults change is intended. And
-a plain `idf.py build` does **not** pick up new `sdkconfig.defaults` values
-for an option already explicitly set in the existing `sdkconfig` — only
-`set-target` applies those.
+Gotchas: `idf.py set-target` **regenerates the shared `firmware/sdkconfig`** from `sdkconfig.defaults` (the Mac and sandbox share one working tree, so the Mac sees it too) — only run it when a target/defaults change is intended. And a plain `idf.py build` does **not** pick up new `sdkconfig.defaults` values for an option already explicitly set in the existing `sdkconfig` — only `set-target` applies those.
 
-**Flashing and monitoring require the host machine.** The sandbox has no USB passthrough: no `/dev/ttyUSB*`, `/dev/cu.*`, or `/dev/serial` devices exist inside, so `idf.py flash` / `idf.py monitor` and esptool cannot reach the board from here. The workflow is:
+### Building `display-s3` (ESP32-S3 AMOLED gauge)
 
-1. **Build in the sandbox** — `.bin` artifacts are written to `firmware/build/` in the shared project directory.
-2. **Flash and monitor on the host (MacBook)** — ESP Web Tool (Web Serial) against `/dev/cu.usbmodem*`, or a host-side ESP-IDF install (`idf.py flash monitor`), or `esptool.py -p <port> write_flash` with the proper offsets (defaults: bootloader 0x0, partition table 0x8000, app 0x10000).
-3. A **TCP serial bridge** (socat/pyserial on the host, reached via `host.docker.internal`) can stream logs into the sandbox, but DTR/RTS control-line timing over TCP is flaky — keep actual flashing on the host.
+```bash
+cd display-s3
+idf.py build                     # sandbox: build only
+idf.py -p /dev/cu.usbmodem21301 build flash monitor   # host (Mac) only
+```
+
+Run `idf.py reconfigure` after changing `display-s3/sdkconfig.defaults` (same plain-build caveat as above applies to its `sdkconfig`).
+
+## `display-s3` hardware & driver gotchas
+
+- **QSPI pinout (`SPI2_HOST`, 466×466 RGB565):** `CS=9`, `PCLK=10`, `DATA0=11`, `DATA1=12`, `DATA2=13`, `DATA3=14`, `RST=21`.
+- **Mandatory 6 px horizontal gap:** `vendor_specific_init_default` in `managed_components/espressif__esp_lcd_co5300/esp_lcd_co5300_spi.c` hardcodes `CASET` (`0x2A`) to `0x0006..0x01DD` (columns `6..477`). `esp_lcd_panel_set_gap(panel_handle, 6, 0);` **must** be called in `display_init()` or a green vertical sliver remains on the right edge of the panel.
+- **Even-coordinate rounding:** `co5300_rounder_cb` aligns LVGL `LV_EVENT_INVALIDATE_AREA` bounds to even start/end coordinates as required by CO5300 QSPI.
+- **Harmless `swap_xy` boot error:** `esp_lcd_co5300_spi.c` does not support `swap_xy` or `mirror_y`. On every boot, `lvgl_port_add_disp()` syncs rotation flags and logs one line:
+  `E co5300_spi: swap_xy is not supported by this panel`
+  This is expected and harmless; do not add `lv_display_set_rotation(disp, ...)` unless actually rotating, as `mirror_y` triggers an additional error.
+- **LVGL thread safety:** All LVGL calls in `display_update()` must stay strictly inside `lvgl_port_lock(50)` / `lvgl_port_unlock()`. Do not call `lv_obj_invalidate()` after unlocking.
+- **Fonts (`sdkconfig.defaults`):** Keep these enabled so `display.c` builds cleanly on a fresh checkout:
+  - `CONFIG_LV_FONT_MONTSERRAT_14=y` (LVGL default font)
+  - `CONFIG_LV_FONT_MONTSERRAT_20=y` (status, `RPM` unit, TPS label)
+  - `CONFIG_LV_FONT_MONTSERRAT_28=y` (coolant temp, battery voltage)
+  - `CONFIG_LV_FONT_MONTSERRAT_48=y` (main RPM readout)
+- **RPM arc thresholds:** `RPM_MAX = 6000`; green `< 3600`, amber `>= 3600`, red `>= 4800`.
 
 ## Repository layout
 
-- `firmware/` — the ESP-IDF application
-  - `main/` — application entry point (`main.c`; its CMakeLists REQUIRES the components below)
-  - `components/ble_server/` — NimBLE GATT server (`HiSun-MT05`, up to 3 simultaneous clients; see `docs/hisun-dashboard-ble-plan.md`)
-  - `components/kline_protocol/`, `components/obdii_bridge/` — K-Line / Delphi MT-05 protocol stack
-- `scripts/` — helper wrappers (`build.sh`, `flash.sh`, `monitor.sh`). Note: these have bugs (e.g. an `idpf.py` typo in build.sh); prefer plain `idf.py` commands.
-- `esp-idf/` — a separate clone of the ESP-IDF framework (git-ignored, master branch). Builds use the v6.1.1 installation under `~/.espressif`, **not** this clone.
-- `config/parameters.json` — dashboard parameter definitions
-- `docs/` — longer-form guides (`DEVELOPMENT.md`, `HARDWARE.md`, `MODULES.md`, `PROJECT_STRUCTURE.md`); hardware is an ESP32-C5 board + UTD0423 level shifter (K-Line) with a Raspberry Pi 4 as the UI host.
+- `firmware/` — ESP32-C6 (ESP-IDF) K-Line bridge and NimBLE GATT server (service `4fafc201-…`, 6-byte packed metrics payload, 10 Hz notifications, multiple simultaneous BLE connections). Runs on the Seeed Studio XIAO ESP32C6, the production bridge per `docs/DEVICES.md`.
+- `display-s3/` — ESP32-S3 (ESP-IDF + `esp_lcd_co5300` + `esp_lvgl_port` + LVGL) standalone 466×466 round AMOLED gauge; NimBLE central client of the bridge.
+- `swift/HiSunDashboard/` — SwiftUI + CoreBluetooth iOS/iPadOS gauge app with CSV telemetry logging.
+- `config/parameters.json` — ECU parameter definitions and scaling.
+- `docs/` — `DEVELOPMENT.md`, `DEVICES.md`, `HARDWARE.md`, `MODULES.md`, `PROJECT_STATUS.md`, `PROJECT_STRUCTURE.md`, `hisun-dashboard-ble-plan.md` (GATT profile, payloads, phase checklist).
+- `scripts/` — `build.sh`, `flash.sh`, `monitor.sh` wrappers (have known bugs — prefer plain `idf.py`).
+- `HANDOFF.md` — current project status and next steps; keep it updated as work lands.
